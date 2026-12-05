@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import plans as pl
 from . import service as svc
 from .db import init_db
 from .mcp_server import mcp
@@ -134,6 +135,79 @@ def put_routine(rid: int, body: dict[str, Any]):
 @app.delete("/api/routines/{rid}", status_code=204)
 def del_routine(rid: int):
     svc.delete_routine(rid)
+
+
+# plans
+@app.get("/api/plans")
+def plans_list(include_archived: bool = False):
+    return pl.list_plans(include_archived)
+
+
+@app.post("/api/plans", status_code=201)
+def plans_create(body: dict[str, Any]):
+    return pl.create_plan(body)
+
+
+@app.get("/api/plans/active")
+def plans_active():
+    try:
+        return pl.get_plan()
+    except svc.NotFound:
+        return None
+
+
+@app.get("/api/plans/today")
+def plans_today():
+    try:
+        return pl.todays_session()
+    except svc.NotFound:
+        return None
+
+
+@app.get("/api/plans/{pid}")
+def plans_get(pid: int):
+    return pl.get_plan(pid)
+
+
+@app.get("/api/plans/{pid}/calendar", response_class=PlainTextResponse)
+def plans_calendar(pid: int, week: int | None = None):
+    return pl.calendar_markdown(pl.get_plan(pid), week)
+
+
+@app.patch("/api/plans/{pid}")
+def plans_patch(pid: int, body: dict[str, Any]):
+    return pl.update_plan(pid, **body)
+
+
+@app.delete("/api/plans/{pid}", status_code=204)
+def plans_delete(pid: int):
+    pl.delete_plan(pid)
+
+
+@app.put("/api/plans/{pid}/days/{day}")
+def plans_set_day(pid: int, day: str, body: dict[str, Any]):
+    return pl.set_plan_day(pid, day, body.get("name"), body.get("exercises"), body.get("notes"))
+
+
+@app.get("/api/plan-days/{did}")
+def plan_day_get(did: int):
+    return pl.session_for(pl.get_plan_day(did))
+
+
+@app.patch("/api/plan-days/{did}")
+def plan_day_patch(did: int, body: dict[str, Any]):
+    return pl.update_plan_day(did, body.get("name"), body.get("notes"), body.get("skipped"),
+                              body.get("move_to"), body.get("exercises"))
+
+
+@app.delete("/api/plan-days/{did}", status_code=204)
+def plan_day_delete(did: int):
+    pl.delete_plan_day(did)
+
+
+@app.put("/api/workouts/{wid}/plan-day")
+def workout_link(wid: int, body: dict[str, Any]):
+    return pl.link_workout(wid, body.get("plan_day_id"))
 
 
 # stats

@@ -4,6 +4,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import os
+from zoneinfo import ZoneInfo
+
 from .db import tx
 
 KINDS = ("weight_reps", "reps_only", "duration")
@@ -231,7 +234,30 @@ def _clean_set(s: dict, kind: str) -> tuple:
     return (st, num("weight_kg", float), num("reps", int), num("duration_s", int), num("rpe", float))
 
 
-def save_workout(data: dict, workout_id: int | None = None, create_missing: bool = False) -> dict:
+def local_tz() -> ZoneInfo:
+    try:
+        return ZoneInfo(os.environ.get("IRONBOOK_TZ") or os.environ.get("TZ") or "UTC")
+    except Exception:
+        return ZoneInfo("UTC")
+
+
+def local_date(iso_utc: str) -> str:
+    dt = datetime.fromisoformat(iso_utc.replace("Z", "+00:00"))
+    return dt.astimezone(local_tz()).date().isoformat()
+
+
+def _auto_plan_day(c, started_iso: str) -> int | None:
+    """Link a new workout to the active plan's session on the same local day, if exactly one is open."""
+    rows = c.execute(
+        """SELECT pd.id FROM plan_days pd JOIN plans p ON p.id = pd.plan_id
+           WHERE p.active = 1 AND pd.date = ? AND pd.skipped = 0
+             AND NOT EXISTS (SELECT 1 FROM workouts w WHERE w.plan_day_id = pd.id)""",
+        (local_date(started_iso),)).fetchall()
+    return rows[0]["id"] if len(rows) == 1 else None
+
+
+def save_workout(data: dict, workout_id: int | None = None, create_missing: bool = False,
+                 auto_link_plan: bool = True) -> dict:
     """Create (workout_id None) or fully replace a workout, including its exercises and sets."""
     name = (data.get("name") or "").strip() or "Workout"
     started = _norm_time(data.get("started_at"), "started_at") or now_iso()
@@ -242,18 +268,26 @@ def save_workout(data: dict, workout_id: int | None = None, create_missing: bool
     if not isinstance(exercises, list):
         raise Invalid("exercises must be a list")
     with tx() as c:
+        plan_day_id = data.get("plan_day_id")
+        if plan_day_id and not c.execute("SELECT 1 FROM plan_days WHERE id=?", (plan_day_id,)).fetchone():
+            raise Invalid(f"plan_day_id {plan_day_id} not found")
         if workout_id is None:
+            if not plan_day_id and auto_link_plan:
+                plan_day_id = _auto_plan_day(c, started)
             cur = c.execute(
-                "INSERT INTO workouts(name, started_at, ended_at, notes, routine_id) VALUES (?,?,?,?,?)",
-                (name, started, ended, data.get("notes"), data.get("routine_id")),
+                "INSERT INTO workouts(name, started_at, ended_at, notes, routine_id, plan_day_id) VALUES (?,?,?,?,?,?)",
+                (name, started, ended, data.get("notes"), data.get("routine_id"), plan_day_id),
             )
             workout_id = cur.lastrowid
         else:
-            if not c.execute("SELECT 1 FROM workouts WHERE id=?", (workout_id,)).fetchone():
+            row = c.execute("SELECT plan_day_id FROM workouts WHERE id=?", (workout_id,)).fetchone()
+            if not row:
                 raise NotFound(f"workout {workout_id} not found")
+            if "plan_day_id" not in data:
+                plan_day_id = row["plan_day_id"]
             c.execute(
-                "UPDATE workouts SET name=?, started_at=?, ended_at=?, notes=?, routine_id=? WHERE id=?",
-                (name, started, ended, data.get("notes"), data.get("routine_id"), workout_id),
+                "UPDATE workouts SET name=?, started_at=?, ended_at=?, notes=?, routine_id=?, plan_day_id=? WHERE id=?",
+                (name, started, ended, data.get("notes"), data.get("routine_id"), plan_day_id, workout_id),
             )
             c.execute("DELETE FROM workout_exercises WHERE workout_id=?", (workout_id,))
         for pos, item in enumerate(exercises):

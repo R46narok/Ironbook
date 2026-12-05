@@ -30,7 +30,38 @@ function parseDuration(v) {
 }
 function e1rm(w, r) { if (!w || !r) return 0; return r === 1 ? w : w * (1 + r / 30); }
 
+/* GET responses are cached in memory: a screen renders instantly from the cache, the request is
+   re-sent in the background, and the screen quietly re-renders only if the data changed.
+   Any write clears the cache. */
+const apiCache = new Map();
 async function api(path, opts = {}) {
+  const method = (opts.method || 'GET').toUpperCase();
+  if (method !== 'GET') { const r = await fetchJson(path, opts); apiCache.clear(); return r; }
+  const hit = apiCache.get(path);
+  const fresh = fetchJson(path).then((data) => {
+    const json = JSON.stringify(data);
+    if (hit && hit.json !== json) scheduleQuietRender();
+    apiCache.set(path, { json });
+    return data;
+  });
+  if (hit) { fresh.catch(() => {}); return JSON.parse(hit.json); }
+  return fresh;
+}
+function prefetch(...paths) { paths.forEach((pth) => { if (!apiCache.has(pth)) api(pth).catch(() => {}); }); }
+
+let quietTimer = null;
+function scheduleQuietRender() {
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => {
+    const h = location.hash || '#/';
+    const busy = !$('#modal').classList.contains('hidden') || document.querySelector('body > .modal')
+      || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))
+      || /^#\/(workout|start|routines\/|plan\/new)/.test(h);
+    if (!busy) router({ quiet: true });
+  }, 80);
+}
+
+async function fetchJson(path, opts = {}) {
   const res = await fetch(`/api${path}`, {
     headers: opts.body ? { 'Content-Type': 'application/json' } : {},
     ...opts,
@@ -171,9 +202,8 @@ function openSheet(title, bodyHtml, { foot = '', onMount } = {}) {
 }
 
 let exerciseCache = null;
-async function getExercises(force = false) {
-  if (!exerciseCache || force) exerciseCache = await api('/exercises');
-  return exerciseCache;
+async function getExercises() {
+  return api('/exercises');
 }
 
 async function pickExercises({ multi = true } = {}) {
@@ -251,6 +281,8 @@ const routes = [
   [/^#\/routines$/, viewRoutines, 'routines'],
   [/^#\/routines\/(new|\d+)$/, viewRoutineEdit, 'routines'],
   [/^#\/stats$/, viewStats, 'stats'],
+  [/^#\/plan$/, viewPlan, 'plan'],
+  [/^#\/plan\/new$/, viewPlanNew, 'plan'],
 ];
 
 /* ------------------------------------------------------------------ motion */
@@ -264,6 +296,12 @@ function enterView(dir) {
   view.classList.add(`enter-${dir}`, 'entering');
   clearTimeout(enterView._t);
   enterView._t = setTimeout(() => view.classList.remove('entering'), 900);
+}
+
+function enterTab() {
+  view.classList.remove('enter-fwd', 'enter-back', 'entering', 'enter-tab');
+  void view.offsetWidth;
+  view.classList.add('enter-tab');
 }
 
 function moveTabIndicator() {
@@ -331,28 +369,38 @@ function confetti() {
   requestAnimationFrame(frame);
 }
 
-async function router() {
+let firstRender = true;
+async function router(opts = {}) {
   const h = location.hash || '#/';
   for (const [re, fn, tab] of routes) {
     const m = h.match(re);
     if (m) {
+      const quiet = opts.quiet === true;
+      const scrollY = window.scrollY;
       $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
       $('#tabs').classList.toggle('hidden', tab === 'workout');
       moveTabIndicator();
       renderActiveBar(tab);
-      window.scrollTo(0, 0);
-      view.oninput = null; view.onclick = null;
+      view.oninput = null; view.onclick = null; view.onchange = null;
       const depth = (h.match(/\//g) || []).length + (/^#\/(workout|start)$/.test(h) ? 1 : 0);
-      enterView(depth >= lastDepth ? 'fwd' : 'back');
-      lastDepth = depth;
+      let full = false;
+      if (!quiet) {
+        window.scrollTo(0, 0);
+        // Switching between tabs: a quick fade. Drilling in/out or first load: slide + staggered entry.
+        full = firstRender || depth !== lastDepth;
+        if (full) enterView(depth >= lastDepth ? 'fwd' : 'back'); else enterTab();
+        lastDepth = depth;
+        firstRender = false;
+      }
       try { await fn(...m.slice(1)); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-      countUps(view);
+      if (quiet) window.scrollTo(0, scrollY);
+      else if (full) countUps(view);
       return;
     }
   }
   go('#/');
 }
-window.addEventListener('hashchange', router);
+window.addEventListener('hashchange', () => router());
 
 const ICON = {
   bolt: '<svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
@@ -384,6 +432,25 @@ async function viewHome() {
     <div data-install></div><div data-routines></div><h2>History</h2><div data-feed></div><div data-more></div>`;
   $('[data-start]').onclick = () => (draft ? go('#/workout') : startWorkout());
   renderInstall();
+  api('/plans/today').then((t) => {
+    const day = t?.today;
+    if (!day || !$('[data-hero]')) return;
+    const line = document.createElement('div');
+    line.className = 'plan-line';
+    if (day.status === 'done') {
+      line.innerHTML = `<span>✅</span><span><b>${esc(day.name)}</b> from your plan is done today</span>`;
+    } else if (day.status === 'today') {
+      line.innerHTML = `<span>🗓️</span><span>Plan · Week ${day.week}: <b>${esc(day.name)}</b> · ${day.exercises.length} exercises</span>`;
+      if (!draft) {
+        const b = $('[data-start]');
+        b.textContent = `Start ${day.name}`;
+        b.onclick = () => startPlanned(day);
+        b.insertAdjacentHTML('afterend', '<button class="btn ghost block" data-empty style="margin-top:6px">or start an empty workout</button>');
+        $('[data-empty]').onclick = () => startWorkout();
+      }
+    } else return;
+    $('[data-start]').before(line);
+  }).catch(() => {});
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const [routines, workouts, week] = await Promise.all([api('/routines'), api('/workouts?limit=20'), api(`/workouts?limit=50&since=${encodeURIComponent(monday.toISOString())}`)]);
   const trained = new Set(week.map((w) => new Date(w.started_at).toDateString()));
@@ -591,6 +658,7 @@ async function finishWorkout() {
   const body = {
     name: draft.name.trim() || 'Workout', started_at: draft.started_at,
     ended_at: isEdit ? draft.ended_at : nowIso(), notes: draft.notes || null, routine_id: draft.routine_id,
+    ...(isEdit || !draft.plan_day_id ? {} : { plan_day_id: draft.plan_day_id }),
     exercises: exercises.map((ex) => ({ exercise_id: ex.exercise_id, notes: ex.notes || null, sets: ex.sets.map(({ set_type, weight_kg, reps, duration_s, rpe }) => ({ set_type, weight_kg, reps, duration_s, rpe })) })),
   };
   try {
@@ -609,7 +677,7 @@ async function viewWorkoutDetail(id) {
   const prs = await api('/records');
   const prMap = new Map(prs.map((p) => [p.exercise_id, p]));
   const setText = (e, s) => (e.kind === 'duration' ? `${fmtSec(s.duration_s || 0)}${s.weight_kg ? ` @ ${fmtNum(s.weight_kg)} kg` : ''}` : e.kind === 'reps_only' ? `${s.reps ?? 0} reps${s.weight_kg ? ` (+${fmtNum(s.weight_kg)} kg)` : ''}` : `${fmtNum(s.weight_kg) || 0} kg × ${s.reps ?? 0}`);
-  view.innerHTML = `<div class="detail-title">${esc(w.name)}</div>
+  view.innerHTML = `<div class="detail-title">${esc(w.name)}</div>${w.plan_day_id ? '<a class="plan-chip" href="#/plan">🗓️ Planned session · completed</a>' : ''}
     <div class="small muted">${fmtDate(w.started_at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · ${fmtTime(w.started_at)}</div>
     <div class="metrics"><div><b>${fmtDur(w.duration_min)}</b><span>time</span></div><div><b>${fmtKg(w.total_volume_kg)}</b><span>volume</span></div><div><b>${w.total_sets}</b><span>sets</span></div></div>
     ${w.notes ? `<p>${esc(w.notes)}</p>` : ''}
@@ -787,6 +855,256 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
 }
 
 /* ------------------------------------------------------------------ boot */
+
+/* ------------------------------------------------------------------ training plans */
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtDay = (iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, opts);
+const STATUS_LABEL = { done: 'Done', missed: 'Missed', skipped: 'Skipped', today: 'Today', upcoming: 'Planned' };
+
+function targetText(e) {
+  const reps = e.reps ? `${e.sets}×${esc(e.reps)}` : `${e.sets} sets`;
+  return `${reps}${e.weight_kg ? ` · ${fmtNum(e.weight_kg)} kg` : ''}${e.rpe ? ` · RPE ${fmtNum(e.rpe)}` : ''}`;
+}
+function lastText(e) {
+  const l = e.last_time;
+  if (!l || !l.length) return '';
+  const top = l.reduce((a, b) => ((b.weight_kg || 0) > (a.weight_kg || 0) ? b : a), l[0]);
+  return `Last: ${top.weight_kg != null ? `${fmtNum(top.weight_kg)} kg × ` : ''}${top.reps ?? (top.duration_s ? fmtSec(top.duration_s) : '')}${l.length > 1 ? ` (${l.length} sets)` : ''}`;
+}
+
+async function startPlanned(day) {
+  if (draft && !confirm('A workout is already in progress. Discard it and start this session?')) { go('#/workout'); return; }
+  const full = day.exercises && day.exercises.length && 'muscle_group' in day.exercises[0] ? day : await api(`/plan-days/${day.id}`);
+  draft = { mode: 'new', id: null, name: full.name, started_at: nowIso(), routine_id: null, plan_day_id: full.id, notes: '', exercises: [] };
+  for (const e of full.exercises) {
+    const reps = e.reps && /^\d+$/.test(e.reps) ? +e.reps : null;
+    draft.exercises.push(await exerciseEntry({ id: e.exercise_id, name: e.name, kind: e.kind, muscle_group: e.muscle_group }, e.sets, { reps, weight: e.weight_kg }));
+  }
+  saveDraft();
+  go('#/workout');
+}
+
+function sessionCard(day, { label, today = false } = {}) {
+  const done = day.status === 'done';
+  const btn = done
+    ? `<a class="btn block" href="#/w/${day.workout_ids[0]}">View workout</a>`
+    : day.skipped ? `<button class="btn block" data-unskip="${day.id}">Unskip session</button>`
+      : `<button class="btn primary block ${today ? 'xl' : ''}" data-startday="${day.id}">${draft?.plan_day_id === day.id ? 'Resume session' : 'Start session'}</button>`;
+  return `<section class="session ${today ? 'is-today' : ''}"><div class="row"><div class="when grow">${label}</div><span class="status-chip ${day.status}">${STATUS_LABEL[day.status]}</span></div>
+    <h3>${esc(day.name)}</h3>
+    <ul class="targets">${day.exercises.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises yet. Tap the day in the calendar to add some.</li>'}</ul>
+    ${btn}</section>`;
+}
+
+function ring(pct) {
+  const r = 32; const c = 2 * Math.PI * r; const v = Math.max(0, Math.min(100, pct ?? 0));
+  return `<div class="ring"><svg viewBox="0 0 78 78"><defs><linearGradient id="ringgrad" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient></defs>
+    <circle class="bg" cx="39" cy="39" r="${r}"/><circle class="fg" cx="39" cy="39" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-off="${c * (1 - v / 100)}"/></svg><b>${pct == null ? '–' : `${pct}%`}</b></div>`;
+}
+
+function calendar(plan) {
+  const todayIso = localISO();
+  const cur = plan.summary.current_week;
+  const rows = plan.weeks_detail.map((w) => {
+    const cells = WD.map((_, i) => {
+      const d = new Date(`${w.start}T12:00:00`); d.setDate(d.getDate() + i);
+      const iso = localISO(d);
+      const day = w.days.find((x) => x.date === iso);
+      const isToday = iso === todayIso ? ' is-today-date' : '';
+      if (!day) return `<div class="cell rest${isToday}"><span class="dn">${d.getDate()}</span></div>`;
+      return `<button class="cell s-${day.status}${isToday}" data-day="${day.id}" aria-label="${esc(day.name)}, ${fmtDay(iso)}, ${STATUS_LABEL[day.status]}"><span class="dn">${d.getDate()}</span><span class="lb">${esc(day.name.split(/\s+/)[0].slice(0, 6))}</span></button>`;
+    }).join('');
+    return `<div class="cal-row ${w.week === cur ? 'current' : ''}"><span class="wk">W${w.week}</span>${cells}</div>`;
+  }).join('');
+  return `<div class="cal"><div class="cal-row head"><span></span>${WD.map((d) => `<span>${d[0]}</span>`).join('')}</div>${rows}
+    <div class="legend"><span><i style="background:var(--grad)"></i>Done</span><span><i style="border:1.5px dashed var(--accent)"></i>Today</span><span><i style="background:var(--surface-3)"></i>Planned</span><span><i style="background:color-mix(in srgb,var(--bad) 35%,transparent)"></i>Missed</span><span><i style="background:repeating-linear-gradient(135deg,var(--surface-3) 0 2px,transparent 2px 4px)"></i>Skipped</span></div></div>`;
+}
+
+async function viewPlan() {
+  setTop('Plan', { right: '<a class="btn ghost sm" href="#/plan/new">New</a>' });
+  const [plan, all] = await Promise.all([api('/plans/active'), api('/plans')]);
+  const others = all.filter((p) => !plan || p.id !== plan.id);
+  const otherList = others.length ? `<h2>Other plans</h2>${others.map((p) => `<div class="card"><div class="plan-item"><div class="grow"><h3>${esc(p.name)}</h3><div class="small muted">${fmtDay(p.start_date, { day: 'numeric', month: 'short' })} → ${fmtDay(p.end_date, { day: 'numeric', month: 'short' })} · ${p.summary.done}/${p.summary.sessions} done</div>
+      <div class="bar"><i style="width:${p.summary.sessions ? (100 * p.summary.done) / p.summary.sessions : 0}%"></i></div></div><button class="btn sm" data-activate="${p.id}">Make active</button></div></div>`).join('')}` : '';
+  if (!plan) {
+    view.innerHTML = `${emptyState('list', 'No active training plan yet.<br>Build one here from your routines, or ask your agent to create one over MCP.')}<a class="btn primary block" href="#/plan/new">Create a plan</a>${otherList}`;
+    bindPlanList();
+    return;
+  }
+  const s = plan.summary;
+  const todayDay = plan.today ? (await api(`/plan-days/${plan.today.id}`)) : null;
+  const nextDay = !todayDay && plan.next_session ? await api(`/plan-days/${plan.next_session.id}`) : null;
+  view.innerHTML = `<section class="plan-head"><div class="kicker">${s.finished ? 'Finished' : s.current_week ? `Week ${s.current_week} of ${plan.weeks}` : `Starts ${fmtDay(plan.start_date)}`}</div>
+      <h3>${esc(plan.name)}</h3>${plan.goal ? `<div class="goal">${esc(plan.goal)}</div>` : ''}
+      <div class="ring-row">${ring(s.adherence_pct)}<div class="ring-stats"><div><b>${s.done}/${s.sessions}</b>sessions done</div><div><b>${s.missed}</b>missed</div><div><b>${s.upcoming + s.today}</b>to go</div><div><b>${s.skipped}</b>skipped</div></div></div></section>
+    <h2>${todayDay ? 'Today' : 'Next up'}</h2>
+    ${todayDay ? sessionCard(todayDay, { label: `${fmtDay(todayDay.date)} · Week ${todayDay.week}`, today: true })
+      : nextDay ? `<div class="small muted" style="margin:-4px 2px 10px">Rest day today.</div>${sessionCard(nextDay, { label: `${fmtDay(nextDay.date)} · Week ${nextDay.week}` })}`
+        : emptyState('bolt', 'No more sessions in this plan.')}
+    <h2>Calendar</h2>${calendar(plan)}
+    <div class="row" style="margin-top:14px"><button class="btn grow" data-planmenu>Plan options</button></div>
+    ${otherList}`;
+  requestAnimationFrame(() => setTimeout(() => $$('.ring .fg').forEach((c) => { c.style.strokeDashoffset = c.dataset.off; }), 60));
+  view.onclick = async (e) => {
+    const t = e.target.closest('[data-day],[data-startday],[data-unskip],[data-activate],[data-planmenu]');
+    if (!t) return;
+    if (t.dataset.day) openDaySheet(+t.dataset.day);
+    else if (t.dataset.startday) startPlanned(todayDay?.id === +t.dataset.startday ? todayDay : nextDay);
+    else if (t.dataset.unskip) { await api(`/plan-days/${t.dataset.unskip}`, { method: 'PATCH', body: { skipped: false } }); router({ quiet: true }); }
+    else if (t.dataset.activate) { await api(`/plans/${t.dataset.activate}`, { method: 'PATCH', body: { active: true } }); toast('Plan activated'); router({ quiet: true }); }
+    else if (t.dataset.planmenu) planMenu(plan);
+  };
+}
+
+function bindPlanList() {
+  view.onclick = async (e) => {
+    const t = e.target.closest('[data-activate]');
+    if (t) { await api(`/plans/${t.dataset.activate}`, { method: 'PATCH', body: { active: true } }); toast('Plan activated'); router({ quiet: true }); }
+  };
+}
+
+function planMenu(plan) {
+  openSheet(plan.name, `<div class="stack">
+    <label class="lbl">Name</label><input class="field" data-pn value="${esc(plan.name)}">
+    <label class="lbl">Goal</label><input class="field" data-pg value="${esc(plan.goal || '')}" placeholder="e.g. Squat 140 kg">
+    <label class="lbl">Length (weeks)</label><input class="field" data-pw inputmode="numeric" value="${plan.weeks}">
+    <button class="btn primary block" data-save>Save changes</button>
+    <button class="btn block" data-archive>Archive plan</button>
+    <button class="btn block danger" data-del>Delete plan</button>
+    <p class="small muted">Shortening a plan removes the sessions after the new end. Your logged workouts are always kept.</p></div>`, {
+    onMount(m, close) {
+      $('[data-save]', m).onclick = async () => {
+        try {
+          await api(`/plans/${plan.id}`, { method: 'PATCH', body: { name: $('[data-pn]', m).value, goal: $('[data-pg]', m).value, weeks: parseInt($('[data-pw]', m).value, 10) || plan.weeks } });
+          close(); toast('Plan updated'); router({ quiet: true });
+        } catch (err) { toast(err.message); }
+      };
+      $('[data-archive]', m).onclick = async () => { await api(`/plans/${plan.id}`, { method: 'PATCH', body: { archived: true } }); close(); toast('Plan archived'); router({ quiet: true }); };
+      $('[data-del]', m).onclick = async () => {
+        if (!confirm(`Delete "${plan.name}" and all its planned sessions? Logged workouts are kept.`)) return;
+        await api(`/plans/${plan.id}`, { method: 'DELETE' }); close(); toast('Plan deleted'); router({ quiet: true });
+      };
+    },
+  });
+}
+
+async function openDaySheet(dayId) {
+  const day = await api(`/plan-days/${dayId}`);
+  let editing = false;
+  const items = day.exercises.map((e) => ({ ...e }));
+  const close = openSheet(`${day.name}`, '<div data-body></div>', {
+    onMount(m, closeFn) {
+      const body = $('[data-body]', m);
+      const draw = () => {
+        if (!editing) {
+          body.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="small muted grow">${fmtDay(day.date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${day.week}</span><span class="status-chip ${day.status}">${STATUS_LABEL[day.status]}</span></div>
+            ${day.notes ? `<p class="small">${esc(day.notes)}</p>` : ''}
+            <ul class="targets">${items.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises planned.</li>'}</ul>
+            <div class="stack">
+              ${day.status === 'done' ? `<a class="btn primary block" href="#/w/${day.workout_ids[0]}">View workout</a>` : `<button class="btn primary block" data-a="start">Start session</button>`}
+              <div class="row"><button class="btn grow" data-a="edit">Edit targets</button><button class="btn grow" data-a="skip">${day.skipped ? 'Unskip' : 'Skip'}</button></div>
+              <div class="row"><input class="field grow" type="date" data-move value="${day.date}" aria-label="Move to date"><button class="btn" data-a="move">Move</button></div>
+              <button class="btn block danger" data-a="delete">Remove session</button></div>`;
+        } else {
+          body.innerHTML = `<label class="lbl">Session name</label><input class="field" data-name value="${esc(day.name)}">
+            <div class="edit-ex" style="border:0;padding-bottom:0"><span class="hd" style="text-align:left">Exercise</span><span class="hd">Sets</span><span class="hd">Reps</span><span class="hd">kg</span><span></span></div>
+            <div data-rows>${items.map((e, i) => `<div class="edit-ex" data-i="${i}"><span class="nm">${esc(e.name)}</span><input data-k="sets" inputmode="numeric" value="${e.sets ?? ''}"><input data-k="reps" value="${esc(e.reps ?? '')}" placeholder="8-12"><input data-k="weight_kg" inputmode="decimal" value="${fmtNum(e.weight_kg)}"><button class="del-set" data-rm="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
+            <div class="stack" style="margin-top:12px"><button class="btn block" data-a="add">+ Add exercises</button>
+            <button class="btn primary block" data-a="save">Save session</button><button class="btn block ghost" data-a="cancel">Cancel</button></div>`;
+        }
+      };
+      body.oninput = (e) => {
+        const k = e.target.dataset.k; if (!k) return;
+        const i = +e.target.closest('[data-i]').dataset.i;
+        items[i][k] = e.target.value;
+      };
+      body.onclick = async (e) => {
+        const rm = e.target.closest('[data-rm]');
+        if (rm) { items.splice(+rm.dataset.rm, 1); draw(); return; }
+        const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+        try {
+          if (a === 'start') { closeFn(); startPlanned(day); }
+          else if (a === 'edit') { editing = true; draw(); }
+          else if (a === 'cancel') { editing = false; items.splice(0, items.length, ...day.exercises.map((x) => ({ ...x }))); draw(); }
+          else if (a === 'add') {
+            const picked = await pickExercises();
+            picked.forEach((x) => items.push({ exercise_id: x.id, name: x.name, muscle_group: x.muscle_group, kind: x.kind, sets: 3, reps: '', weight_kg: null }));
+            draw();
+          } else if (a === 'save') {
+            const exercises = items.map((x) => ({ exercise_id: x.exercise_id, sets: parseInt(x.sets, 10) || 1, reps: x.reps || null, weight_kg: x.weight_kg === '' || x.weight_kg == null ? null : +String(x.weight_kg).replace(',', '.'), rpe: x.rpe ?? null, notes: x.notes ?? null }));
+            await api(`/plan-days/${day.id}`, { method: 'PATCH', body: { name: $('[data-name]', body).value, exercises } });
+            closeFn(); toast('Session updated'); router({ quiet: true });
+          } else if (a === 'skip') {
+            await api(`/plan-days/${day.id}`, { method: 'PATCH', body: { skipped: !day.skipped } });
+            closeFn(); toast(day.skipped ? 'Session restored' : 'Session skipped'); router({ quiet: true });
+          } else if (a === 'move') {
+            const to = $('[data-move]', body).value;
+            if (!to || to === day.date) return;
+            await api(`/plan-days/${day.id}`, { method: 'PATCH', body: { move_to: to } });
+            closeFn(); toast(`Moved to ${fmtDay(to)}`); router({ quiet: true });
+          } else if (a === 'delete') {
+            if (!confirm(`Remove ${day.name} on ${fmtDay(day.date)} from the plan?`)) return;
+            await api(`/plan-days/${day.id}`, { method: 'DELETE' });
+            closeFn(); toast('Session removed'); router({ quiet: true });
+          }
+        } catch (err) { toast(err.message, 3500); }
+      };
+      draw();
+    },
+  });
+  void close;
+}
+
+async function viewPlanNew() {
+  setTop('New plan', { back: '#/plan', right: '<button class="btn primary sm" data-create>Create</button>' });
+  const routines = await api('/routines');
+  const slots = {}; // weekday index -> { routine_id | null, name }
+  const opts = (sel) => `<option value="">Empty session</option>${routines.map((r) => `<option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
+  view.innerHTML = `<label class="lbl">Plan name</label><input class="field" data-n placeholder="e.g. Strength block">
+    <label class="lbl">Goal</label><input class="field" data-g placeholder="Optional, e.g. Bench 100 kg">
+    <div class="row"><div class="grow"><label class="lbl">Start week of</label><input class="field" type="date" data-s value="${localISO()}"></div>
+      <div style="width:110px"><label class="lbl">Weeks</label><input class="field" data-w inputmode="numeric" value="6"></div></div>
+    <label class="lbl">Training days</label><div class="week-pick" data-days>${WD.map((d, i) => `<button data-wd="${i}">${d}</button>`).join('')}</div>
+    <div data-slots></div>
+    <h2>Progression</h2>
+    <div class="row"><div class="grow"><label class="lbl">Add per week (kg)</label><input class="field" data-inc inputmode="decimal" value="2.5"></div>
+      <div class="grow"><label class="lbl">Deload</label><select class="field" data-dl><option value="">None</option><option value="3">Every 3 wks</option><option value="4" selected>Every 4 wks</option><option value="5">Every 5 wks</option><option value="6">Every 6 wks</option></select></div></div>
+    <p class="small muted">Week-1 loads come from each routine's target weights. Every week adds the increment, deload weeks drop 10%. You can fine-tune any single session afterwards.${routines.length ? '' : ' Tip: create routines first to fill sessions automatically.'}</p>`;
+  const drawSlots = () => {
+    $('[data-slots]').innerHTML = Object.keys(slots).sort().map((i) => `<div class="card slot"><div class="row"><span class="dayname">${WD[i]}</span>
+      <select class="field grow" data-r="${i}">${opts(slots[i].routine_id)}</select></div>
+      <input class="field" style="margin-top:8px" data-sn="${i}" value="${esc(slots[i].name)}" placeholder="Session name"></div>`).join('');
+  };
+  $('[data-days]').onclick = (e) => {
+    const b = e.target.closest('[data-wd]'); if (!b) return;
+    const i = b.dataset.wd;
+    if (slots[i]) delete slots[i]; else slots[i] = { routine_id: routines[Object.keys(slots).length % Math.max(1, routines.length)]?.id ?? null, name: '' };
+    if (slots[i] && slots[i].routine_id) slots[i].name = routines.find((r) => r.id === slots[i].routine_id).name;
+    b.classList.toggle('on', !!slots[i]);
+    drawSlots();
+  };
+  view.onchange = (e) => {
+    const r = e.target.dataset.r;
+    if (r !== undefined) { slots[r].routine_id = e.target.value ? +e.target.value : null; slots[r].name = e.target.value ? routines.find((x) => x.id === +e.target.value).name : slots[r].name; drawSlots(); }
+  };
+  view.oninput = (e) => { const i = e.target.dataset.sn; if (i !== undefined) slots[i].name = e.target.value; };
+  $('[data-create]', topbar).onclick = async () => {
+    const name = $('[data-n]').value.trim();
+    if (!name) { toast('Give the plan a name'); return; }
+    if (!Object.keys(slots).length) { toast('Pick at least one training day'); return; }
+    const body = {
+      name, goal: $('[data-g]').value || null, start_date: $('[data-s]').value, weeks: parseInt($('[data-w]').value, 10) || 4,
+      schedule: Object.keys(slots).map((i) => ({ weekday: +i + 1, name: slots[i].name || undefined, routine_id: slots[i].routine_id || undefined, exercises: slots[i].routine_id ? undefined : [] })),
+      progression: { weight_increment_kg: +String($('[data-inc]').value || 0).replace(',', '.'), deload_every: $('[data-dl]').value ? +$('[data-dl]').value : null, deload_pct: 10 },
+    };
+    try {
+      await api('/plans', { method: 'POST', body });
+      toast('Plan created 🗓️'); go('#/plan');
+    } catch (err) { toast(err.message, 3500); }
+  };
+}
+
 /* ------------------------------------------------------------------ install as app */
 let installPrompt = null;
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -810,7 +1128,10 @@ function renderInstall() {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
-router();
+router().then(() => {
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 300));
+  idle(() => prefetch('/routines', '/exercises', '/plans/active', '/plans', '/records', `/stats?days=${+(store.get('ironbook.statsDays') || 30)}`));
+});
 tickRest();
 window.addEventListener('load', moveTabIndicator);
 document.fonts?.ready.then(moveTabIndicator);

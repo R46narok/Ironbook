@@ -13,6 +13,7 @@ TS_PUBLISH=()
 [ -n "$TS_IP" ] && TS_PUBLISH=(-p "$TS_IP:8710:8000")
 podman run -d --name ironbook --restart=always \
   -p 127.0.0.1:8711:8000 "${TS_PUBLISH[@]}" -v ironbook-data:/data \
+  -e IRONBOOK_TZ="$(readlink /etc/localtime | sed 's#.*/zoneinfo/##')" \
   -e IRONBOOK_ALLOWED_HOSTS="localhost,localhost:*,127.0.0.1,127.0.0.1:*,air,air:*,air.tailb5958c.ts.net,air.tailb5958c.ts.net:*,${TS_IP:-100.95.48.85},${TS_IP:-100.95.48.85}:*" \
   ironbook:local
 # Tailnet-only proxies by name (persist in tailscaled; re-applying is harmless).

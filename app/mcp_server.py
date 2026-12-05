@@ -8,6 +8,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
+from . import plans as pl
 from . import service as svc
 
 _hosts = [h.strip() for h in os.environ.get(
@@ -18,7 +19,9 @@ mcp = FastMCP(
     instructions=(
         "Workout log (strength training). Weights are kilograms, durations seconds, times ISO 8601 UTC. "
         "Use list_exercises to find exercise ids/names before logging; log_workout accepts exercise names "
-        "and matches them loosely. Warm-up sets are excluded from volume and records."
+        "and matches them loosely. Warm-up sets are excluded from volume and records. "
+        "Training plans: get_plan (calendar view), todays_session, create_plan (weekly schedule + progression), "
+        "update_plan_session / set_plan_session to adjust single sessions. Plan dates are the user's local dates."
     ),
     stateless_http=True,
     json_response=True,
@@ -93,14 +96,18 @@ def get_workout(workout_id: int) -> dict:
 
 @mcp.tool()
 def log_workout(exercises: list[ExerciseIn], name: str = "Workout", started_at: str | None = None,
-                ended_at: str | None = None, notes: str | None = None,
+                ended_at: str | None = None, notes: str | None = None, plan_day_id: int | None = None,
                 create_missing_exercises: bool = False) -> dict:
     """Log a completed workout. started_at defaults to now (ISO 8601; include a UTC offset if known).
     Each exercise has exercise_id or exercise_name plus its sets in order.
+    plan_day_id marks a planned session as done; if omitted and the active plan has exactly one open session
+    on that day, the workout is linked to it automatically (see plan_day_id in the result).
     Example: exercises=[{"exercise_name": "Bench Press (Barbell)", "sets": [{"weight_kg": 80, "reps": 5}]}]"""
-    return svc.save_workout(
-        {"name": name, "started_at": started_at, "ended_at": ended_at, "notes": notes,
-         "exercises": _dump(exercises)}, create_missing=create_missing_exercises)
+    body = {"name": name, "started_at": started_at, "ended_at": ended_at, "notes": notes,
+            "exercises": _dump(exercises)}
+    if plan_day_id:
+        body["plan_day_id"] = plan_day_id
+    return svc.save_workout(body, create_missing=create_missing_exercises)
 
 
 @mcp.tool()
@@ -159,3 +166,134 @@ def delete_routine(routine_id: int) -> str:
     """Delete a routine (logged workouts are kept)."""
     svc.delete_routine(routine_id)
     return f"deleted routine {routine_id}"
+
+
+# ---------------------------------------------------------------- training plans
+
+class PlanExerciseIn(BaseModel):
+    exercise_id: int | None = None
+    exercise_name: str | None = Field(None, description="Matched loosely against the exercise library")
+    sets: int = 3
+    reps: str | None = Field(None, description="e.g. '5', '8-12', 'AMRAP'")
+    weight_kg: float | None = Field(None, description="Target load; in create_plan this is the week-1 load")
+    rpe: float | None = None
+    rest_s: int | None = None
+    increment_kg: float | None = Field(None, description="create_plan only: per-week increase overriding the plan's")
+    notes: str | None = None
+
+
+class ScheduleSlot(BaseModel):
+    weekday: str = Field(description="Mon..Sun or 1..7")
+    name: str = Field(description="Session name, e.g. 'Upper A'")
+    routine_id: int | None = Field(None, description="Copy exercises/targets from a saved routine")
+    exercises: list[PlanExerciseIn] | None = None
+    weeks: list[int] | None = Field(None, description="Only these weeks (1-based); default every week")
+    notes: str | None = None
+
+
+class Progression(BaseModel):
+    weight_increment_kg: float = Field(0, description="Added to every target load each non-deload week")
+    weight_increment_pct: float = Field(0, description="Percent added per non-deload week (compounding)")
+    deload_every: int | None = Field(None, description="Every Nth week is a deload, e.g. 4")
+    deload_pct: float = Field(10, description="Load reduction in deload weeks, percent")
+    round_to_kg: float = 2.5
+
+
+def _plan_out(p: dict, fmt: str) -> Any:
+    if fmt == "markdown":
+        return pl.calendar_markdown(p)
+    return p
+
+
+@mcp.tool()
+def list_plans(include_archived: bool = False) -> list[dict]:
+    """List training plans with progress summary (sessions done/missed, adherence %, current week). One plan can be active."""
+    return pl.list_plans(include_archived)
+
+
+@mcp.tool()
+def get_plan(plan_id: int | None = None, format: Literal["markdown", "json"] = "markdown",
+             week: int | None = None) -> Any:
+    """Show a plan (default: the active one). format=markdown returns a calendar grid (weeks × weekdays with
+    ✅ done / ❌ missed / ⏭️ skipped / 👉 today / 🗓️ upcoming) plus the targets of one week (default the current
+    week). format=json returns every session with exercises, status, linked workout ids and plan day ids."""
+    p = pl.get_plan(plan_id)
+    return pl.calendar_markdown(p, week) if format == "markdown" else p
+
+
+@mcp.tool()
+def todays_session(plan_id: int | None = None) -> dict:
+    """Today's planned session in the active plan (or rest day) and the next session, each with target
+    sets/reps/load and what was lifted last time for every exercise."""
+    return pl.todays_session(plan_id)
+
+
+@mcp.tool()
+def create_plan(name: str, weeks: int, schedule: list[ScheduleSlot], start_date: str | None = None,
+                goal: str | None = None, notes: str | None = None, progression: Progression | None = None,
+                activate: bool = True, create_missing_exercises: bool = False, include_past: bool = False,
+                format: Literal["markdown", "json"] = "markdown") -> Any:
+    """Create a multi-week training plan. start_date (YYYY-MM-DD, default today) snaps to that week's Monday.
+    schedule lists one session per weekday; each uses a routine_id or explicit exercises with week-1 targets.
+    progression raises loads week to week (with optional deloads). Activating makes it the current plan.
+    Sessions on dates before today are not created unless include_past=true (e.g. to backfill a block already underway).
+    Example schedule: [{"weekday": "Mon", "name": "Upper", "exercises": [{"exercise_name": "Bench Press (Barbell)",
+    "sets": 3, "reps": "5", "weight_kg": 80}]}, {"weekday": "Thu", "name": "Lower", "routine_id": 2}]"""
+    p = pl.create_plan({
+        "name": name, "weeks": weeks, "start_date": start_date, "goal": goal, "notes": notes, "activate": activate,
+        "include_past": include_past,
+        "schedule": [s.model_dump() | {"exercises": [e.model_dump() for e in s.exercises] if s.exercises else None}
+                     for s in schedule],
+        "progression": progression.model_dump() if progression else {},
+    }, create_missing=create_missing_exercises)
+    return _plan_out(p, format)
+
+
+@mcp.tool()
+def update_plan(plan_id: int, name: str | None = None, goal: str | None = None, notes: str | None = None,
+                weeks: int | None = None, active: bool | None = None, archived: bool | None = None) -> str:
+    """Rename a plan, change goal/notes, shorten or extend it (weeks), make it the active plan, or archive it."""
+    return pl.calendar_markdown(pl.update_plan(plan_id, name=name, goal=goal, notes=notes, weeks=weeks,
+                                               active=active, archived=archived))
+
+
+@mcp.tool()
+def delete_plan(plan_id: int) -> str:
+    """Permanently delete a plan and its sessions (logged workouts are kept, just unlinked)."""
+    pl.delete_plan(plan_id)
+    return f"deleted plan {plan_id}"
+
+
+@mcp.tool()
+def set_plan_session(plan_id: int, date: str, name: str | None = None,
+                     exercises: list[PlanExerciseIn] | None = None, notes: str | None = None,
+                     create_missing_exercises: bool = False) -> dict:
+    """Add a session on a date (YYYY-MM-DD) inside the plan, or replace that date's session.
+    Passing exercises replaces its targets; omit to keep them."""
+    return pl.set_plan_day(plan_id, date, name, [e.model_dump() for e in exercises] if exercises is not None else None,
+                           notes, create_missing=create_missing_exercises)
+
+
+@mcp.tool()
+def update_plan_session(plan_day_id: int, name: str | None = None, notes: str | None = None,
+                        skipped: bool | None = None, move_to: str | None = None,
+                        exercises: list[PlanExerciseIn] | None = None,
+                        create_missing_exercises: bool = False) -> dict:
+    """Edit one planned session: rename, add notes, mark skipped/unskipped, move it to another date
+    (move_to=YYYY-MM-DD), or replace its exercise targets."""
+    return pl.update_plan_day(plan_day_id, name, notes, skipped, move_to,
+                              [e.model_dump() for e in exercises] if exercises is not None else None,
+                              create_missing=create_missing_exercises)
+
+
+@mcp.tool()
+def delete_plan_session(plan_day_id: int) -> str:
+    """Remove a planned session (turns that day into a rest day)."""
+    pl.delete_plan_day(plan_day_id)
+    return f"deleted plan session {plan_day_id}"
+
+
+@mcp.tool()
+def link_workout_to_session(workout_id: int, plan_day_id: int | None) -> dict:
+    """Mark a logged workout as completing a planned session (plan_day_id=null to unlink)."""
+    return pl.link_workout(workout_id, plan_day_id)

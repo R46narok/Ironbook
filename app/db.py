@@ -60,6 +60,43 @@ CREATE TABLE IF NOT EXISTS routines (
     notes TEXT
 );
 
+CREATE TABLE IF NOT EXISTS plans (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    goal TEXT,
+    notes TEXT,
+    start_date TEXT NOT NULL,            -- Monday of week 1 (local date, YYYY-MM-DD)
+    weeks INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS plan_days (
+    id INTEGER PRIMARY KEY,
+    plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,                  -- local date YYYY-MM-DD
+    name TEXT NOT NULL,
+    notes TEXT,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (plan_id, date)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_days_plan ON plan_days(plan_id, date);
+
+CREATE TABLE IF NOT EXISTS plan_day_exercises (
+    id INTEGER PRIMARY KEY,
+    plan_day_id INTEGER NOT NULL REFERENCES plan_days(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id),
+    position INTEGER NOT NULL,
+    sets INTEGER NOT NULL DEFAULT 3,
+    reps TEXT,
+    weight_kg REAL,
+    rpe REAL,
+    rest_s INTEGER,
+    notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pde_day ON plan_day_exercises(plan_day_id);
+
 CREATE TABLE IF NOT EXISTS routine_exercises (
     id INTEGER PRIMARY KEY,
     routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
@@ -153,6 +190,10 @@ def tx():
 def init_db() -> None:
     with tx() as conn:
         conn.executescript(SCHEMA)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(workouts)")}
+        if "plan_day_id" not in cols:
+            conn.execute("ALTER TABLE workouts ADD COLUMN plan_day_id INTEGER REFERENCES plan_days(id) ON DELETE SET NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_workouts_plan_day ON workouts(plan_day_id)")
         if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO exercises(name, muscle_group, equipment, kind) VALUES (?,?,?,?)",
