@@ -97,6 +97,14 @@ CREATE TABLE IF NOT EXISTS plan_day_exercises (
 );
 CREATE INDEX IF NOT EXISTS idx_pde_day ON plan_day_exercises(plan_day_id);
 
+CREATE TABLE IF NOT EXISTS readiness (
+    date TEXT PRIMARY KEY,               -- local date YYYY-MM-DD
+    garmin_readiness REAL, sleep_score REAL, sleep_hours REAL,
+    hrv_ms REAL, hrv_low REAL, hrv_high REAL, resting_hr REAL,
+    energy REAL, soreness REAL, motivation REAL,   -- manual check-in, 1-5
+    notes TEXT, source TEXT, updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS routine_exercises (
     id INTEGER PRIMARY KEY,
     routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,

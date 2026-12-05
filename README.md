@@ -16,7 +16,7 @@ Self-hosted workout logger: mobile web app (installable PWA) + REST API + MCP se
 Tools: list_exercises, create_exercise, list_workouts, get_workout, log_workout, update_workout,
 delete_workout, exercise_history, personal_records, training_stats, list_routines, save_routine, delete_routine,
 list_plans, get_plan, todays_session, create_plan, update_plan, delete_plan, set_plan_session,
-update_plan_session, delete_plan_session, link_workout_to_session.
+update_plan_session, delete_plan_session, link_workout_to_session, log_readiness, get_readiness, suggest_load.
 
 ## Training plans
 Multi-week plans with one session per weekday (from a routine or explicit targets), weekly load progression
@@ -25,3 +25,23 @@ markdown calendar for agents. A workout logged on a planned day links to that se
 
 Security: no app-level auth; access is limited to the tailnet (port bound to loopback, exposed only by tailscale serve).
 MCP rejects Host headers not in IRONBOOK_ALLOWED_HOSTS (DNS-rebinding protection).
+
+## Readiness and suggested loads
+Each day gets a 0-100 readiness score from whatever is logged: Garmin sleep score, overnight HRV against its
+baseline band, Garmin's morning training readiness, and an in-app check-in (energy, soreness, motivation).
+Green (70+) progresses, amber (50-69) holds loads, red backs off ~10% with one set fewer.
+
+Planned sessions show a suggested load per exercise (double progression on last session's working sets and
+RPE, the plan's target, time since last done, and today's readiness) and start pre-filled with it.
+After each working set the workout screen asks for RPE (toggle in Settings).
+
+Pull last night's Garmin data into Ironbook (uses a stdio Garmin MCP server, by default `~/.local/bin/garmin-mcp-podman`):
+
+    python3 scripts/garmin_readiness.py            # today
+    python3 scripts/garmin_readiness.py 2026-12-05
+
+## Warm-ups and plates
+In a workout, an exercise's ••• menu → "Warm-up sets & plates" shows a warm-up ramp and the plates to load
+(per side on a barbell, on the belt for weighted pull-ups/dips, per hand for dumbbells) and can add the
+ramp as warm-up sets. Bar weight, available plates and dumbbell steps are in Settings, which also has a
+standalone plate calculator.

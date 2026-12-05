@@ -157,8 +157,9 @@ def session_for(day: dict) -> dict:
     """A planned day plus what was lifted last time for each exercise (for coaching / pre-filling)."""
     for e in day.get("exercises", []):
         prev = [s for s in previous_sets(e["exercise_id"]) if s["set_type"] != "warmup"]
-        e["last_time"] = [{k: s[k] for k in ("weight_kg", "reps", "duration_s") if s[k] is not None} for s in prev]
-    return day
+        e["last_time"] = [{k: s[k] for k in ("weight_kg", "reps", "duration_s", "rpe") if s[k] is not None} for s in prev]
+    from .progress import suggest_for_day  # local import: progress imports service, not plans
+    return suggest_for_day(day)
 
 
 def todays_session(plan_id: int | None = None) -> dict:

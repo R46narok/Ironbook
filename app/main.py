@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 
 from . import plans as pl
+from . import progress as prog
 from . import service as svc
 from .db import init_db
 from .mcp_server import mcp
@@ -208,6 +209,32 @@ def plan_day_delete(did: int):
 @app.put("/api/workouts/{wid}/plan-day")
 def workout_link(wid: int, body: dict[str, Any]):
     return pl.link_workout(wid, body.get("plan_day_id"))
+
+
+# readiness + suggestions
+@app.get("/api/readiness")
+def readiness_list(days: int = 14):
+    return prog.list_readiness(days)
+
+
+@app.get("/api/readiness/today")
+def readiness_today():
+    return prog.get_readiness() or {"date": prog.today().isoformat(), "score": None, **prog.band(None)}
+
+
+@app.get("/api/readiness/{day}")
+def readiness_get(day: str):
+    return prog.get_readiness(day) or {"date": day, "score": None, **prog.band(None)}
+
+
+@app.put("/api/readiness/{day}")
+def readiness_put(day: str, body: dict[str, Any]):
+    return prog.save_readiness(None if day == "today" else day, body)
+
+
+@app.get("/api/suggest")
+def suggest(exercise_id: int, reps: str | None = None, sets: int | None = None, weight_kg: float | None = None):
+    return prog.suggest(exercise_id, reps, sets, weight_kg)
 
 
 # stats

@@ -9,6 +9,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from . import plans as pl
+from . import progress as prog
 from . import service as svc
 
 _hosts = [h.strip() for h in os.environ.get(
@@ -21,7 +22,10 @@ mcp = FastMCP(
         "Use list_exercises to find exercise ids/names before logging; log_workout accepts exercise names "
         "and matches them loosely. Warm-up sets are excluded from volume and records. "
         "Training plans: get_plan (calendar view), todays_session, create_plan (weekly schedule + progression), "
-        "update_plan_session / set_plan_session to adjust single sessions. Plan dates are the user's local dates."
+        "update_plan_session / set_plan_session to adjust single sessions. Plan dates are the user's local dates. "
+        "Readiness: log_readiness stores the day's recovery inputs (Garmin sleep score, HRV + baseline band, "
+        "training readiness, or a 1-5 check-in) and get_readiness scores them; todays_session and suggest_load "
+        "turn last session's sets, RPE and readiness into a suggested load for the next session."
     ),
     stateless_http=True,
     json_response=True,
@@ -224,7 +228,7 @@ def get_plan(plan_id: int | None = None, format: Literal["markdown", "json"] = "
 @mcp.tool()
 def todays_session(plan_id: int | None = None) -> dict:
     """Today's planned session in the active plan (or rest day) and the next session, each with target
-    sets/reps/load and what was lifted last time for every exercise."""
+    sets/reps/load, what was lifted last time and a suggested load (with reason) for every exercise."""
     return pl.todays_session(plan_id)
 
 
@@ -297,3 +301,47 @@ def delete_plan_session(plan_day_id: int) -> str:
 def link_workout_to_session(workout_id: int, plan_day_id: int | None) -> dict:
     """Mark a logged workout as completing a planned session (plan_day_id=null to unlink)."""
     return pl.link_workout(workout_id, plan_day_id)
+
+
+# ---------------------------------------------------------------- readiness + load suggestions
+
+@mcp.tool()
+def log_readiness(date: str | None = None, garmin_readiness: float | None = None, sleep_score: float | None = None,
+                  sleep_hours: float | None = None, hrv_ms: float | None = None, hrv_low: float | None = None,
+                  hrv_high: float | None = None, resting_hr: float | None = None, energy: int | None = None,
+                  soreness: int | None = None, motivation: int | None = None, notes: str | None = None,
+                  source: str | None = None) -> dict:
+    """Store a day's readiness inputs (date YYYY-MM-DD, default today; only given fields change).
+    From Garmin: training readiness score (0-100), sleep score + hours, last night's average HRV (ms) with the
+    baseline balanced band (hrv_low/hrv_high), resting HR. Check-in: energy, soreness, motivation 1-5
+    (soreness 5 = very sore). Returns the combined 0-100 score with band green/amber/red and advice."""
+    fields = {k: v for k, v in {
+        "garmin_readiness": garmin_readiness, "sleep_score": sleep_score, "sleep_hours": sleep_hours,
+        "hrv_ms": hrv_ms, "hrv_low": hrv_low, "hrv_high": hrv_high, "resting_hr": resting_hr, "energy": energy,
+        "soreness": soreness, "motivation": motivation, "notes": notes, "source": source}.items() if v is not None}
+    return prog.save_readiness(date, fields)
+
+
+@mcp.tool()
+def get_readiness(date: str | None = None, days: int | None = None) -> Any:
+    """Readiness for one day (default today) with score, band and the components behind it,
+    or the last N days when days is given."""
+    if days:
+        return prog.list_readiness(days)
+    return prog.get_readiness(date) or {"date": date or prog.today().isoformat(), "score": None, **prog.band(None)}
+
+
+@mcp.tool()
+def suggest_load(exercise_id: int | None = None, exercise_name: str | None = None, reps: str | None = None,
+                 sets: int | None = None, weight_kg: float | None = None) -> dict:
+    """Suggested load for the next session of one exercise, from the last session's working sets and RPE,
+    the given targets (reps like '6-8', the plan's weight) and today's readiness. Includes the reason."""
+    if not exercise_id:
+        if not exercise_name:
+            raise ValueError("give exercise_id or exercise_name")
+        hits = svc.list_exercises(exercise_name)
+        exact = [e for e in hits if e["name"].lower() == exercise_name.lower()]
+        if not (exact or len(hits) == 1):
+            raise ValueError(f"exercise {exercise_name!r} is ambiguous or unknown: {[e['name'] for e in hits[:8]]}")
+        exercise_id = (exact or hits)[0]["id"]
+    return prog.suggest(exercise_id, reps, sets, weight_kg)

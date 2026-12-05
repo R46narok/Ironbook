@@ -539,3 +539,56 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .tabs { width: min(calc(100% - 20px), 480px); gap: 2px; }
 .tabs a { font-size: 10px; letter-spacing: 0; min-width: 0; }
 .tabs a span { white-space: nowrap; }
+
+/* ================================================================ readiness + suggestions */
+.ready { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 14px 16px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line); }
+.ready-score { width: 54px; height: 54px; flex: none; border-radius: 18px; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 700; background: var(--surface-2); }
+.ready .kicker { font-size: 11.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.ready .advice { font-weight: 600; font-size: 14px; line-height: 1.3; margin-top: 2px; }
+.ready .comps { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 12px; color: var(--muted); }
+.ready .comps b { color: var(--text); font-weight: 600; }
+.ready.band-green .ready-score { background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); }
+.ready.band-amber .ready-score { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.ready.band-red .ready-score { background: color-mix(in srgb, var(--bad) 22%, transparent); color: var(--bad); }
+.ready.band-green { border-color: color-mix(in srgb, var(--good) 30%, var(--line)); }
+.ready.band-amber { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.ready.band-red { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.ci-row + .ci-row { margin-top: 14px; }
+.ci-row .seg { margin-top: 8px; }
+
+.sugg { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; max-width: 100%; }
+.sugg b { font-family: var(--display); }
+.sugg i { font-style: normal; color: var(--muted); font-weight: 500; margin-left: 2px; }
+.sugg.a-decrease, .sugg.a-back_off, .sugg.a-return { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.ex-sugg { font-size: 12.5px; color: var(--muted); margin: 2px 2px 6px; padding-left: 10px; border-left: 2px solid var(--accent); }
+.ex-sugg.a-decrease, .ex-sugg.a-back_off, .ex-sugg.a-return { border-left-color: var(--warn); }
+
+/* RPE */
+.check { position: relative; }
+.rpe-badge { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 4px; border-radius: 999px;
+  background: var(--text); color: var(--bg); font: 700 11px/19px var(--display); }
+.rpe-row td { padding: 0 0 8px !important; }
+.rpe-pick { display: flex; align-items: stretch; gap: 5px; padding: 6px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.rpe-pick .q { align-self: center; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted); padding: 0 4px; }
+.rpe-pick button { flex: 1; border: 0; border-radius: 10px; background: var(--surface); padding: 5px 0 4px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.rpe-pick button b { font: 700 15px var(--display); }
+.rpe-pick button small { font-size: 9.5px; color: var(--muted); white-space: nowrap; }
+.rpe-pick button.on { background: var(--grad); color: var(--accent-ink); }
+.rpe-pick button.on small { color: var(--accent-ink); }
+.rpe-pick .skip { flex: 0 0 28px; color: var(--muted); font-size: 13px; }
+
+/* warm-up ramp + plates */
+.ramp { margin-top: 14px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.ramp-row { display: grid; grid-template-columns: 44px 76px 38px 1fr; align-items: center; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.ramp-row:first-child { border-top: 0; }
+.ramp-row .tag { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+.ramp-row .x { color: var(--muted); }
+.ramp-row .pl { font-size: 12.5px; color: var(--muted); text-align: right; }
+.ramp-row.work { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ramp-row.work .tag { color: var(--accent); }
+.plate-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.plate-pick button { min-width: 48px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font: 650 14px var(--display); color: var(--muted); }
+.plate-pick button.on { background: var(--grad); color: var(--accent-ink); border-color: transparent; }

@@ -96,7 +96,10 @@ const store = {
 };
 /* ------------------------------------------------------------------ settings (per device) */
 const SETTINGS_KEY = 'ironbook.settings.v1';
-const SETTINGS_DEFAULTS = { theme: 'auto', accent: 'lime', motion: 'auto', haptics: true, sound: false, confetti: true, wakeLock: true };
+const SETTINGS_DEFAULTS = {
+  theme: 'auto', accent: 'lime', motion: 'auto', haptics: true, sound: false, confetti: true, wakeLock: true,
+  askRpe: true, suggest: true, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], dbStep: 2,
+};
 let settings = { ...SETTINGS_DEFAULTS, ...(store.get(SETTINGS_KEY) || {}) };
 const themeMq = window.matchMedia('(prefers-color-scheme: light)');
 function applySettings() {
@@ -187,6 +190,114 @@ function editWorkout(w) {
   };
   saveDraft();
   go('#/workout');
+}
+
+/* ------------------------------------------------------------------ warm-ups and plates */
+const ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5];
+const roundStep = (v, step) => Math.round(Math.round(v / step) * step * 100) / 100;
+
+/* How an exercise is loaded: barbell (plates per side), belt (plates on a dip belt), dumbbell (pairs),
+   stack (machine/cable pin) or bodyweight (nothing to load). */
+function loadMode(ex) {
+  const eq = ex.equipment || '';
+  if (ex.kind !== 'weight_reps') return 'bodyweight';
+  if (eq === 'barbell') return 'barbell';
+  if (eq === 'dumbbell' || eq === 'kettlebell') return 'dumbbell';
+  if (eq === 'bodyweight') return 'belt';
+  return 'stack';
+}
+
+/* Greedy plate breakdown: per side on a barbell, in total on a belt. Returns the plates and what they add up to. */
+function platesFor(total, mode) {
+  const bar = mode === 'barbell' ? +settings.bar : 0;
+  const sides = mode === 'barbell' ? 2 : 1;
+  let rem = (total - bar) / sides;
+  const plates = [];
+  if (rem > 1e-9) for (const p of [...settings.plates].sort((a, b) => b - a)) while (rem >= p - 1e-9) { plates.push(p); rem -= p; }
+  const achieved = Math.round((bar + sides * plates.reduce((a, b) => a + b, 0)) * 100) / 100;
+  return { plates, achieved, exact: Math.abs(achieved - total) < 1e-6 };
+}
+function loadable(w, mode) {
+  if (mode === 'barbell' || mode === 'belt') return platesFor(w, mode).achieved;
+  if (mode === 'dumbbell') return Math.max(+settings.dbStep, roundStep(w, +settings.dbStep));
+  return roundStep(w, 2.5);
+}
+function plateText(w, mode) {
+  if (mode === 'barbell') {
+    if (w <= +settings.bar) return w < +settings.bar ? `less than the ${settings.bar} kg bar` : 'empty bar';
+    const r = platesFor(w, mode);
+    return `${r.plates.join(' + ')} per side${r.exact ? '' : ` (makes ${fmtNum(r.achieved)} kg)`}`;
+  }
+  if (mode === 'belt') {
+    if (!w) return 'bodyweight';
+    const r = platesFor(w, mode);
+    return `on the belt: ${r.plates.join(' + ') || '–'}${r.exact ? '' : ` (makes ${fmtNum(r.achieved)} kg)`}`;
+  }
+  if (mode === 'dumbbell') return 'per hand';
+  return '';
+}
+function warmupRamp(w, mode) {
+  if (!w || mode === 'bodyweight') return [];
+  const steps = [];
+  const push = (kg, reps) => { if (kg < w - 1e-9 && (!steps.length || kg > steps.at(-1).kg)) steps.push({ kg, reps }); };
+  if (mode === 'barbell') {
+    const bar = +settings.bar;
+    if (w <= bar) return [];
+    steps.push({ kg: bar, reps: 10 });
+    for (const [pct, reps] of [[0.4, 5], [0.6, 3], [0.8, 2], ...(w >= 100 ? [[0.9, 1]] : [])]) push(loadable(w * pct, mode), reps);
+  } else if (mode === 'belt') {
+    steps.push({ kg: 0, reps: 5 });
+    for (const [pct, reps] of [[0.5, 3], ...(w >= 15 ? [[0.8, 1]] : [])]) push(loadable(roundStep(w * pct, 2.5), mode), reps);
+  } else if (mode === 'dumbbell') {
+    for (const [pct, reps] of [[0.5, 8], [0.75, 4]]) push(loadable(w * pct, mode), reps);
+  } else {
+    for (const [pct, reps] of [[0.5, 10], [0.75, 5]]) push(loadable(w * pct, mode), reps);
+  }
+  return steps;
+}
+
+/* Sheet: warm-up ramp and plate breakdown for a working weight. With ex (a workout entry) it can add the ramp as warm-up sets. */
+async function openWarmupSheet({ ex = null, ei = null, weight = null, mode = null } = {}) {
+  let info = ex;
+  if (ex && !ex.equipment) { const all = await getExercises(); info = { ...ex, ...(all.find((x) => x.id === ex.exercise_id) || {}) }; }
+  let m = mode || (info ? loadMode(info) : 'barbell');
+  const firstWork = ex?.sets.find((x) => x.set_type !== 'warmup');
+  let w = weight ?? ex?.sets.find((x) => x.set_type !== 'warmup' && x.weight_kg != null)?.weight_kg
+    ?? firstWork?._hint?.weight_kg ?? ex?.previous?.find((x) => x.set_type !== 'warmup')?.weight_kg ?? (m === 'barbell' ? 60 : 20);
+  const modes = [['barbell', 'Barbell'], ['belt', 'Dip belt'], ['dumbbell', 'Dumbbells'], ['stack', 'Machine']];
+  openSheet(ex ? ex.name : 'Plate calculator', '<div data-wu></div>', { onMount(sheet, close) {
+    const body = $('[data-wu]', sheet);
+    const draw = () => {
+      const ramp = warmupRamp(+w || 0, m);
+      body.innerHTML = `${ex ? '' : `<div class="seg" style="margin-bottom:12px">${modes.map(([k, l]) => `<button class="${k === m ? 'on' : ''}" data-mm="${k}">${l}</button>`).join('')}</div>`}
+        <label class="lbl">Working weight${m === 'belt' ? ' (added kg)' : m === 'dumbbell' ? ' (per hand)' : ''}</label>
+        <div class="row"><input class="field grow" inputmode="decimal" data-ww value="${fmtNum(w)}"><span class="muted">kg</span></div>
+        ${m === 'bodyweight' ? '<div class="empty">Bodyweight exercise: warm up with an easy set of 5.</div>' : `
+        <div class="ramp">${ramp.map((r, i) => `<div class="ramp-row"><span class="tag">W${i + 1}</span><b class="num">${m === 'belt' && !r.kg ? 'BW' : `${fmtNum(r.kg)} kg`}</b><span class="x">× ${r.reps}</span><span class="pl">${esc(plateText(r.kg, m))}</span></div>`).join('')}
+          <div class="ramp-row work"><span class="tag">Work</span><b class="num">${fmtNum(+w || 0)} kg</b><span class="x"></span><span class="pl">${esc(plateText(+w || 0, m))}</span></div></div>
+        ${m === 'barbell' || m === 'belt' ? `<div class="small muted" style="margin-top:8px">${m === 'barbell' ? `${settings.bar} kg bar · ` : ''}plates ${settings.plates.join(', ')} kg · change in Settings</div>` : ''}
+        ${ex && ramp.length ? '<button class="btn primary block" data-addwu style="margin-top:14px">Add warm-up sets to this exercise</button>' : ''}`}`;
+    };
+    draw();
+    body.oninput = (e) => {
+      if (!e.target.matches('[data-ww]')) return;
+      w = +e.target.value.replace(',', '.') || 0;
+      const pos = e.target.selectionStart; draw();
+      const inp = $('[data-ww]', body); inp.focus(); inp.setSelectionRange(pos, pos);
+    };
+    body.onclick = (e) => {
+      const mm = e.target.closest('[data-mm]'); if (mm) { m = mm.dataset.mm; draw(); return; }
+      if (e.target.closest('[data-addwu]') && ex) {
+        const ramp = warmupRamp(+w || 0, m);
+        ex.sets = ex.sets.filter((x) => !(x.set_type === 'warmup' && !x.done));
+        ex.sets.unshift(...ramp.map((r) => ({ ...newSet(), set_type: 'warmup', weight_kg: r.kg, reps: r.reps })));
+        ex._rpeAsk = null;
+        saveDraft(); close(); renderWorkout();
+        $(`section[data-ei="${ei}"]`)?.scrollIntoView({ block: 'center' });
+        toast(`${ramp.length} warm-up set${ramp.length > 1 ? 's' : ''} added`);
+      }
+    };
+  } });
 }
 
 /* ------------------------------------------------------------------ rest timer */
@@ -366,6 +477,8 @@ function moveTabIndicator() {
   ind.style.transform = `translateX(${on.offsetLeft - 7}px)`;
 }
 window.addEventListener('resize', moveTabIndicator);
+// Labels change width when the web font arrives: keep the indicator on its tab.
+if (window.ResizeObserver) { const ro = new ResizeObserver(() => moveTabIndicator()); document.querySelectorAll('#tabs a').forEach((el) => ro.observe(el)); }
 
 function countUps(root) {
   if (reduceMotion()) return;
@@ -557,8 +670,13 @@ function setRow(ex, s, i, ei) {
   return `<tr class="${s.done ? 'done' : ''}" data-ei="${ei}" data-si="${i}">
     <td><button class="setno ${s.set_type}" data-act="type">${setLabel(s.set_type, n)}</button></td>
     <td><button class="prev" data-act="prev">${prevTxt}</button></td>${inputs}
-    <td><button class="check" data-act="done" aria-label="Complete set"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button></td>
-    <td><button class="del-set" data-act="delset" aria-label="Remove set">×</button></td></tr>`;
+    <td><button class="check" data-act="done" aria-label="Complete set"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>${s.done && s.rpe != null ? `<span class="rpe-badge" data-act="rpeedit" aria-label="Effort RPE ${fmtNum(s.rpe)}">${fmtNum(s.rpe)}</span>` : ''}</button></td>
+    <td><button class="del-set" data-act="delset" aria-label="Remove set">×</button></td></tr>${s.done && ex._rpeAsk === i ? rpeRow(ei, i, s.rpe) : ''}`;
+}
+
+const RPE_OPTS = [[6, '4+ left'], [7, '3 left'], [8, '2 left'], [9, '1 left'], [10, 'max']];
+function rpeRow(ei, i, cur) {
+  return `<tr class="rpe-row" data-ei="${ei}" data-si="${i}"><td colspan="6"><div class="rpe-pick"><span class="q">RPE</span>${RPE_OPTS.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="rpe" data-v="${v}"><b>${v}</b><small>${l}</small></button>`).join('')}<button class="skip" data-act="rpeskip" aria-label="Skip">✕</button></div></td></tr>`;
 }
 
 function renderWorkout() {
@@ -568,6 +686,7 @@ function renderWorkout() {
     <div class="small muted">${isEdit ? `${fmtDate(draft.started_at)} · ${fmtTime(draft.started_at)}` : `Started ${fmtTime(draft.started_at)}`}</div>
     ${draft.exercises.map((ex, ei) => `<section class="ex" data-ei="${ei}">
       <div class="ex-head">${avatar(ex.name, ex.muscle_group)}<a href="#/exercises/${ex.exercise_id}">${esc(ex.name)}</a><button class="btn ghost sm" data-act="exmenu">•••</button></div>
+      ${ex.suggestion?.reason && settings.suggest ? `<div class="ex-sugg a-${ex.suggestion.action}">${esc(ex.suggestion.reason)}</div>` : ''}
       <input class="ex-note" data-f="exnote" placeholder="Add a note" value="${esc(ex.notes)}">
       <table class="sets"><thead><tr><th>Set</th><th>Previous</th><th>${ex.kind === 'reps_only' ? '+kg' : 'kg'}</th><th>${ex.kind === 'duration' ? 'Time' : 'Reps'}</th><th></th><th></th></tr></thead>
       <tbody>${ex.sets.map((s, i) => setRow(ex, s, i, ei)).join('')}</tbody></table>
@@ -654,6 +773,12 @@ function onSetClick(e) {
   } else if (act === 'prev') {
     const p = s._hint || ex.previous?.[si]; if (!p) return;
     s.weight_kg = p.weight_kg; s.reps = p.reps; s.duration_s = p.duration_s; redrawEx();
+  } else if (act === 'rpe') {
+    s.rpe = +btn.dataset.v; ex._rpeAsk = null; redrawEx();
+  } else if (act === 'rpeskip') {
+    ex._rpeAsk = null; redrawEx();
+  } else if (act === 'rpeedit') {
+    ex._rpeAsk = si; redrawEx();
   } else if (act === 'done') {
     if (!s.done) {
       const p = s._hint || ex.previous?.[si];
@@ -662,9 +787,10 @@ function onSetClick(e) {
       if (s.weight_kg == null && s.reps == null && s.duration_s == null) { toast('Enter weight and reps first'); return; }
       if (ex.kind === 'weight_reps' && s.reps == null) { toast('Enter reps first'); return; }
       s.done = true;
+      ex._rpeAsk = settings.askRpe && s.set_type !== 'warmup' && ex.kind !== 'duration' ? si : null;
       if (draft.mode === 'new' && rest.default && s.set_type !== 'warmup') startRest();
       buzz(15);
-    } else s.done = false;
+    } else { s.done = false; if (ex._rpeAsk === si) ex._rpeAsk = null; }
     redrawEx();
     if (s.done) {
       $(`section[data-ei="${ei}"] tr[data-si="${si}"]`)?.classList.add('pop');
@@ -675,12 +801,14 @@ function onSetClick(e) {
     }
   } else if (act === 'exmenu') {
     openSheet(ex.name, `<div class="stack">
+      ${ex.kind === 'weight_reps' ? '<button class="btn block primary" data-m="warmup">Warm-up sets &amp; plates</button>' : ''}
       <button class="btn block" data-m="up">Move up</button><button class="btn block" data-m="down">Move down</button>
       <button class="btn block" data-m="replace">Replace exercise</button>
       <button class="btn block danger" data-m="remove">Remove exercise</button></div>`, { onMount(m, close) {
       m.querySelector('.sheet-body').onclick = async (ev) => {
         const k = ev.target.dataset.m; if (!k) return;
         close();
+        if (k === 'warmup') { openWarmupSheet({ ex, ei }); return; }
         if (k === 'remove') { if (!confirm(`Remove ${ex.name}?`)) return; draft.exercises.splice(ei, 1); }
         if (k === 'up' && ei > 0) [draft.exercises[ei - 1], draft.exercises[ei]] = [draft.exercises[ei], draft.exercises[ei - 1]];
         if (k === 'down' && ei < draft.exercises.length - 1) [draft.exercises[ei + 1], draft.exercises[ei]] = [draft.exercises[ei], draft.exercises[ei + 1]];
@@ -919,6 +1047,15 @@ function targetText(e) {
   const reps = e.reps ? `${e.sets}×${esc(e.reps)}` : `${e.sets} sets`;
   return `${reps}${e.weight_kg ? ` · ${fmtNum(e.weight_kg)} kg` : ''}${e.rpe ? ` · RPE ${fmtNum(e.rpe)}` : ''}`;
 }
+const SUGG_LABEL = { increase: 'add weight', hold: 'hold', repeat: 'repeat', decrease: 'reset lighter', return: 'ease back in', back_off: 'lighter today', start: 'start here' };
+function suggText(e) {
+  const sg = e.suggested;
+  if (!settings.suggest || !sg || !sg.reason || sg.action === 'plan' || (sg.weight_kg == null && sg.action === 'hold')) return '';
+  const w = sg.weight_kg != null ? `${fmtNum(sg.weight_kg)} kg` : 'bodyweight';
+  const sets = sg.sets && sg.sets !== e.sets ? ` · ${sg.sets} sets` : '';
+  return `<button class="sugg a-${sg.action}" data-why="${esc(sg.reason)}">→ <b>${w}${sets}</b> ${SUGG_LABEL[sg.action] || ''}<i>ⓘ</i></button>`;
+}
+document.addEventListener('click', (e) => { const w = e.target.closest('[data-why]'); if (w) { e.stopPropagation(); toast(w.dataset.why, 5500); } }, true);
 function lastText(e) {
   const l = e.last_time;
   if (!l || !l.length) return '';
@@ -932,7 +1069,10 @@ async function startPlanned(day) {
   draft = { mode: 'new', id: null, name: full.name, started_at: nowIso(), routine_id: null, plan_day_id: full.id, notes: '', exercises: [] };
   for (const e of full.exercises) {
     const reps = e.reps && /^\d+$/.test(e.reps) ? +e.reps : null;
-    draft.exercises.push(await exerciseEntry({ id: e.exercise_id, name: e.name, kind: e.kind, muscle_group: e.muscle_group }, e.sets, { reps, weight: e.weight_kg }));
+    const sg = settings.suggest && e.suggested?.reason ? e.suggested : null;
+    const entry = await exerciseEntry({ id: e.exercise_id, name: e.name, kind: e.kind, muscle_group: e.muscle_group }, sg?.sets ?? e.sets, { reps, weight: sg ? sg.weight_kg : e.weight_kg });
+    entry.suggestion = sg ? { weight_kg: sg.weight_kg, action: sg.action, reason: sg.reason } : null;
+    draft.exercises.push(entry);
   }
   saveDraft();
   go('#/workout');
@@ -946,7 +1086,7 @@ function sessionCard(day, { label, today = false } = {}) {
       : `<button class="btn primary block ${today ? 'xl' : ''}" data-startday="${day.id}">${draft?.plan_day_id === day.id ? 'Resume session' : 'Start session'}</button>`;
   return `<section class="session ${today ? 'is-today' : ''}"><div class="row"><div class="when grow">${label}</div><span class="status-chip ${day.status}">${STATUS_LABEL[day.status]}</span></div>
     <h3>${esc(day.name)}</h3>
-    <ul class="targets">${day.exercises.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises yet. Tap the day in the calendar to add some.</li>'}</ul>
+    <ul class="targets">${day.exercises.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}${suggText(e)}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises yet. Tap the day in the calendar to add some.</li>'}</ul>
     ${btn}</section>`;
 }
 
@@ -986,11 +1126,12 @@ async function viewPlan() {
     return;
   }
   const s = plan.summary;
-  const todayDay = plan.today ? (await api(`/plan-days/${plan.today.id}`)) : null;
+  const [todayDay, readiness] = await Promise.all([plan.today ? api(`/plan-days/${plan.today.id}`) : null, api('/readiness/today').catch(() => null)]);
   const nextDay = !todayDay && plan.next_session ? await api(`/plan-days/${plan.next_session.id}`) : null;
   view.innerHTML = `<section class="plan-head"><div class="kicker">${s.finished ? 'Finished' : s.current_week ? `Week ${s.current_week} of ${plan.weeks}` : `Starts ${fmtDay(plan.start_date)}`}</div>
       <h3>${esc(plan.name)}</h3>${goalChips(plan.goal)}
       <div class="ring-row">${ring(s.adherence_pct)}<div class="ring-stats"><div><b>${s.done}/${s.sessions}</b>sessions done</div><div><b>${s.missed}</b>missed</div><div><b>${s.upcoming + s.today}</b>to go</div><div><b>${s.skipped}</b>skipped</div></div></div></section>
+    ${readinessCard(readiness)}
     <h2>${todayDay ? 'Today' : 'Next up'}</h2>
     ${todayDay ? sessionCard(todayDay, { label: `${fmtDay(todayDay.date)} · Week ${todayDay.week}`, today: true })
       : nextDay ? `<div class="small muted" style="margin:-4px 2px 10px">Rest day today.</div>${sessionCard(nextDay, { label: `${fmtDay(nextDay.date)} · Week ${nextDay.week}` })}`
@@ -1000,14 +1141,43 @@ async function viewPlan() {
     ${otherList}`;
   requestAnimationFrame(() => setTimeout(() => $$('.ring .fg').forEach((c) => { c.style.strokeDashoffset = c.dataset.off; }), 60));
   view.onclick = async (e) => {
-    const t = e.target.closest('[data-day],[data-startday],[data-unskip],[data-activate],[data-planmenu]');
+    const t = e.target.closest('[data-day],[data-startday],[data-unskip],[data-activate],[data-planmenu],[data-checkin]');
     if (!t) return;
-    if (t.dataset.day) openDaySheet(+t.dataset.day);
+    if ('checkin' in t.dataset) openCheckin(readiness);
+    else if (t.dataset.day) openDaySheet(+t.dataset.day);
     else if (t.dataset.startday) startPlanned(todayDay?.id === +t.dataset.startday ? todayDay : nextDay);
     else if (t.dataset.unskip) { await api(`/plan-days/${t.dataset.unskip}`, { method: 'PATCH', body: { skipped: false } }); router({ quiet: true }); }
     else if (t.dataset.activate) { await api(`/plans/${t.dataset.activate}`, { method: 'PATCH', body: { active: true } }); toast('Plan activated'); router({ quiet: true }); }
     else if (t.dataset.planmenu) planMenu(plan);
   };
+}
+
+function readinessCard(r) {
+  if (!r) return '';
+  const comps = (r.components || []).map((c) => `<span>${esc(c.name)} <b>${esc(c.detail)}</b></span>`).join('');
+  const checked = r.energy != null || r.soreness != null || r.motivation != null;
+  return `<section class="ready band-${r.band}"><div class="ready-score num">${r.score ?? '–'}</div>
+    <div class="grow"><div class="kicker">Readiness today</div><div class="advice">${esc(r.advice)}</div>${comps ? `<div class="comps">${comps}</div>` : ''}</div>
+    <button class="btn sm" data-checkin>${checked ? 'Edit' : 'Check in'}</button></section>`;
+}
+
+function openCheckin(r) {
+  const vals = { energy: r?.energy ?? null, soreness: r?.soreness ?? null, motivation: r?.motivation ?? null };
+  const rows = [['energy', 'Energy', 'drained', 'great'], ['soreness', 'Soreness', 'none', 'very sore'], ['motivation', 'Motivation', 'low', 'high']];
+  openSheet('How do you feel today?', `${rows.map(([k, l, lo, hi]) => `<div class="ci-row"><div class="row"><b class="grow">${l}</b><span class="small muted">1 ${lo} · 5 ${hi}</span></div>
+      <div class="seg" data-k="${k}">${[1, 2, 3, 4, 5].map((v) => `<button class="${vals[k] === v ? 'on' : ''}" data-v="${v}">${v}</button>`).join('')}</div></div>`).join('')}
+    <div class="small muted" style="margin:12px 2px 0">Combined with last night's sleep and HRV from Garmin when those have been synced.</div>
+    <button class="btn primary block" data-save style="margin-top:14px">Save check-in</button>`, { onMount(m, close) {
+    $('.sheet-body', m).onclick = async (e) => {
+      const b = e.target.closest('[data-v]');
+      if (b) { const k = b.closest('[data-k]').dataset.k; vals[k] = +b.dataset.v; $$(`[data-k="${k}"] button`, m).forEach((x) => x.classList.toggle('on', x === b)); return; }
+      if (e.target.closest('[data-save]')) {
+        if (Object.values(vals).every((v) => v == null)) { toast('Pick at least one'); return; }
+        const out = await api('/readiness/today', { method: 'PUT', body: vals });
+        close(); toast(`Readiness ${out.score}: ${out.advice}`, 3500); router({ quiet: true });
+      }
+    };
+  } });
 }
 
 function bindPlanList() {
@@ -1053,7 +1223,7 @@ async function openDaySheet(dayId) {
         if (!editing) {
           body.innerHTML = `<div class="row" style="margin-bottom:10px"><span class="small muted grow">${fmtDay(day.date, { weekday: 'long', day: 'numeric', month: 'long' })} · Week ${day.week}</span><span class="status-chip ${day.status}">${STATUS_LABEL[day.status]}</span></div>
             ${day.notes ? `<p class="small">${esc(day.notes)}</p>` : ''}
-            <ul class="targets">${items.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises planned.</li>'}</ul>
+            <ul class="targets">${items.map((e) => `<li>${avatar(e.name, e.muscle_group)}<div class="grow"><div class="nm">${esc(e.name)}</div>${lastText(e) ? `<div class="last">${lastText(e)}</div>` : ''}${suggText(e)}</div><span class="tgt">${targetText(e)}</span></li>`).join('') || '<li class="muted">No exercises planned.</li>'}</ul>
             <div class="stack">
               ${day.status === 'done' ? `<a class="btn primary block" href="#/w/${day.workout_ids[0]}">View workout</a>` : `<button class="btn primary block" data-a="start">Start session</button>`}
               <div class="row"><button class="btn grow" data-a="edit">Edit targets</button><button class="btn grow" data-a="skip">${day.skipped ? 'Unskip' : 'Skip'}</button></div>
@@ -1199,6 +1369,19 @@ function viewSettings() {
       ${item('Vibration', canVibrate ? 'Haptic tap on set done and when rest ends.' : 'Not supported on iPhone browsers.', sw('haptics', settings.haptics && canVibrate, !canVibrate))}
       ${item('Keep screen awake', wakeSub, sw('wakeLock', settings.wakeLock && canWake, !canWake))}
     </div>
+    <h2>Coaching</h2>
+    <div class="list set-list">
+      ${item('Suggested loads', 'Planned sessions start at a weight based on your last sets, effort and readiness.', sw('suggest', settings.suggest))}
+      ${item('Ask for effort (RPE)', 'After each working set, tap how hard it was. Makes suggestions smarter.', sw('askRpe', settings.askRpe))}
+    </div>
+    <h2>Plates &amp; warm-ups</h2>
+    <div class="list set-list">
+      ${item('Barbell', 'Used for plates per side.', `<select class="field" data-bar>${[20, 15, 10, 7].map((v) => `<option value="${v}"${v === +settings.bar ? ' selected' : ''}>${v} kg</option>`).join('')}</select>`)}
+      <div class="set-block"><div class="lbl">Plates you have</div>
+        <div class="plate-pick" data-plates>${ALL_PLATES.map((p) => `<button class="${settings.plates.includes(p) ? 'on' : ''}" data-p="${p}">${fmtNum(p)}</button>`).join('')}</div></div>
+      ${item('Dumbbell steps', 'Smallest jump between dumbbells.', `<select class="field" data-dbstep>${[1, 2, 2.5, 5].map((v) => `<option value="${v}"${v === +settings.dbStep ? ' selected' : ''}>${v} kg</option>`).join('')}</select>`)}
+      <button class="item" data-platecalc><div class="grow"><div class="lbl">Plate calculator</div><div class="sub">Warm-up ramp and plates for any weight.</div></div><span class="muted">›</span></button>
+    </div>
     <h2>Progress</h2>
     <div class="list set-list">
       ${item('Default period', 'What the Progress tab opens on.', `<div class="seg" data-days>${[7, 30, 90, 365].map((d) => `<button class="${d === statsDays ? 'on' : ''}" data-d="${d}">${d === 365 ? '1y' : `${d}d`}</button>`).join('')}</div>`)}
@@ -1213,8 +1396,15 @@ function viewSettings() {
     <div class="about">Ironbook · settings are saved on this device</div>`;
   renderInstall();
   view.onclick = async (e) => {
-    const t = e.target.closest('[data-t],[data-a],[data-m],[data-sw],[data-d],[data-clear],[data-mcp]');
+    const t = e.target.closest('[data-t],[data-a],[data-m],[data-sw],[data-d],[data-clear],[data-mcp],[data-p],[data-platecalc]');
     if (!t) return;
+    if (t.dataset.p) {
+      const p = +t.dataset.p; const on = !settings.plates.includes(p);
+      if (!on && settings.plates.length === 1) { toast('Keep at least one plate'); return; }
+      setSetting('plates', on ? [...settings.plates, p].sort((a, b) => b - a) : settings.plates.filter((x) => x !== p));
+      t.classList.toggle('on', on); return;
+    }
+    if ('platecalc' in t.dataset) { openWarmupSheet(); return; }
     if (t.dataset.t) { setSetting('theme', t.dataset.t); $$('[data-pick-theme] button').forEach((b) => b.classList.toggle('on', b === t)); }
     else if (t.dataset.a) { setSetting('accent', t.dataset.a); $$('[data-pick-accent] button').forEach((b) => b.classList.toggle('on', b === t)); moveTabIndicator(); }
     else if (t.dataset.m) { setSetting('motion', t.dataset.m); $$('[data-pick-motion] button').forEach((b) => b.classList.toggle('on', b === t)); }
@@ -1233,6 +1423,8 @@ function viewSettings() {
     }
   };
   view.onchange = (e) => {
+    if (e.target.matches('[data-bar]')) { setSetting('bar', +e.target.value); return; }
+    if (e.target.matches('[data-dbstep]')) { setSetting('dbStep', +e.target.value); return; }
     if (e.target.matches('[data-rest-def]')) { rest.default = +e.target.value; store.set(REST_KEY, rest); toast(rest.default ? `Rest timer ${fmtSec(rest.default)}` : 'Rest timer off'); }
   };
 }
