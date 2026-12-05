@@ -989,7 +989,7 @@ async function viewPlan() {
   const todayDay = plan.today ? (await api(`/plan-days/${plan.today.id}`)) : null;
   const nextDay = !todayDay && plan.next_session ? await api(`/plan-days/${plan.next_session.id}`) : null;
   view.innerHTML = `<section class="plan-head"><div class="kicker">${s.finished ? 'Finished' : s.current_week ? `Week ${s.current_week} of ${plan.weeks}` : `Starts ${fmtDay(plan.start_date)}`}</div>
-      <h3>${esc(plan.name)}</h3>${plan.goal ? `<div class="goal">${esc(plan.goal)}</div>` : ''}
+      <h3>${esc(plan.name)}</h3>${goalChips(plan.goal)}
       <div class="ring-row">${ring(s.adherence_pct)}<div class="ring-stats"><div><b>${s.done}/${s.sessions}</b>sessions done</div><div><b>${s.missed}</b>missed</div><div><b>${s.upcoming + s.today}</b>to go</div><div><b>${s.skipped}</b>skipped</div></div></div></section>
     <h2>${todayDay ? 'Today' : 'Next up'}</h2>
     ${todayDay ? sessionCard(todayDay, { label: `${fmtDay(todayDay.date)} · Week ${todayDay.week}`, today: true })
@@ -1020,7 +1020,7 @@ function bindPlanList() {
 function planMenu(plan) {
   openSheet(plan.name, `<div class="stack">
     <label class="lbl">Name</label><input class="field" data-pn value="${esc(plan.name)}">
-    <label class="lbl">Goal</label><input class="field" data-pg value="${esc(plan.goal || '')}" placeholder="e.g. Squat 140 kg">
+    <label class="lbl">Goal</label><input class="field" data-pg value="${esc(plan.goal || '')}" placeholder="e.g. Squat 140 kg; 5K under 20 min">
     <label class="lbl">Length (weeks)</label><input class="field" data-pw inputmode="numeric" value="${plan.weeks}">
     <button class="btn primary block" data-save>Save changes</button>
     <button class="btn block" data-archive>Archive plan</button>
@@ -1115,7 +1115,7 @@ async function viewPlanNew() {
   const slots = {}; // weekday index -> { routine_id | null, name }
   const opts = (sel) => `<option value="">Empty session</option>${routines.map((r) => `<option value="${r.id}" ${sel === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
   view.innerHTML = `<label class="lbl">Plan name</label><input class="field" data-n placeholder="e.g. Strength block">
-    <label class="lbl">Goal</label><input class="field" data-g placeholder="Optional, e.g. Bench 100 kg">
+    <label class="lbl">Goal</label><input class="field" data-g placeholder="Optional, e.g. Bench 100 kg; 5K under 20 min">
     <div class="row"><div class="grow"><label class="lbl">Start week of</label><input class="field" type="date" data-s value="${localISO()}"></div>
       <div style="width:110px"><label class="lbl">Weeks</label><input class="field" data-w inputmode="numeric" value="6"></div></div>
     <label class="lbl">Training days</label><div class="week-pick" data-days>${WD.map((d, i) => `<button data-wd="${i}">${d}</button>`).join('')}</div>
@@ -1159,6 +1159,14 @@ async function viewPlanNew() {
 }
 
 /* ------------------------------------------------------------------ install as app */
+/* Plan goal: "A; B; C" (or one per line) renders as target chips, anything else as a plain line. */
+function goalChips(goal) {
+  const parts = String(goal || '').split(/\s*(?:;|\n)\s*/).map((g) => g.trim()).filter(Boolean);
+  if (!parts.length) return '';
+  if (parts.length === 1) return `<div class="goal">${esc(parts[0])}</div>`;
+  return `<div class="goals">${parts.map((g) => `<span class="goal-chip">${esc(g)}</span>`).join('')}</div>`;
+}
+
 /* ------------------------------------------------------------------ settings view */
 function viewSettings() {
   setTop('Settings');
