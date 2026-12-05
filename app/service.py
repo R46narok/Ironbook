@@ -127,6 +127,10 @@ def _resolve_exercise(c, item: dict, create_missing: bool) -> int:
     hits = c.execute(q, [f"%{w}%" for w in words]).fetchall()
     if len(hits) == 1:
         return hits[0]["id"]
+    norm = lambda t: sorted(t.lower().replace("(", " ").replace(")", " ").replace(",", " ").split())
+    same = [h for h in hits if norm(h["name"]) == norm(name)]
+    if len(same) == 1:
+        return same[0]["id"]
     if create_missing:
         cur = c.execute(
             "INSERT INTO exercises(name, muscle_group, equipment, kind) VALUES (?,?,?,?)",
@@ -302,8 +306,7 @@ def exercise_history(exercise_id: int, limit: int = 20) -> dict:
                 "max_reps": max((s["reps"] or 0 for s in work), default=0) or None,
                 "max_duration_s": max((s["duration_s"] or 0 for s in work), default=0) or None,
             })
-    return {"exercise": ex, "sessions": sessions, "records": personal_records(exercise_id)[0]
-            if sessions else None}
+    return {"exercise": ex, "sessions": sessions, "records": (personal_records(exercise_id) or [None])[0]}
 
 
 def previous_sets(exercise_id: int) -> list[dict]:
@@ -348,8 +351,6 @@ def personal_records(exercise_id: int | None = None) -> list[dict]:
             upd("longest_duration", r["duration_s"], {})
             upd("best_set_volume", round((r["weight_kg"] or 0) * (r["reps"] or 0), 1), set_desc)
     out = sorted(recs.values(), key=lambda x: x["name"])
-    if exercise_id and not out:
-        return [None]
     return out
 
 

@@ -415,9 +415,9 @@ function onSetClick(e) {
   } else if (act === 'done') {
     if (!s.done) {
       const p = s._hint || ex.previous?.[si];
-      if (s.weight_kg == null && s.reps == null && s.duration_s == null) {
-        if (p) { s.weight_kg = p.weight_kg; s.reps = p.reps; s.duration_s = p.duration_s; } else { toast('Enter weight and reps first'); return; }
-      }
+      // Empty fields take the greyed-out values from last time.
+      if (p) { s.weight_kg ??= p.weight_kg; s.reps ??= p.reps; s.duration_s ??= p.duration_s; }
+      if (s.weight_kg == null && s.reps == null && s.duration_s == null) { toast('Enter weight and reps first'); return; }
       if (ex.kind === 'weight_reps' && s.reps == null) { toast('Enter reps first'); return; }
       s.done = true;
       if (draft.mode === 'new' && rest.default && s.set_type !== 'warmup') startRest();

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import service as svc
@@ -15,6 +15,9 @@ from .db import init_db
 from .mcp_server import mcp
 
 STATIC = Path(__file__).parent / "static"
+# Asset version for cache busting: changes whenever app.js/style.css change.
+_V = str(int(max((STATIC / f).stat().st_mtime for f in ("app.js", "style.css"))))
+INDEX_HTML = (STATIC / "index.html").read_text().replace("{{V}}", _V)
 
 init_db()
 mcp_app = mcp.streamable_http_app()  # creates the session manager
@@ -27,6 +30,14 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Ironbook", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+@app.middleware("http")
+async def _revalidate_static(request: Request, call_next):
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"  # revalidate via ETag so updates show up at once
+    return resp
 
 
 @app.exception_handler(svc.NotFound)
@@ -162,7 +173,7 @@ def sw():
 def spa(path: str):
     if path.startswith(("api/", "mcp")):
         raise HTTPException(404)
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 
 
 class McpSlash:
