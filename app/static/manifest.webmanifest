@@ -3,8 +3,8 @@
   "short_name": "Ironbook",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#121417",
-  "theme_color": "#121417",
+  "background_color": "#08090b",
+  "theme_color": "#08090b",
   "icons": [
     {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"},
     {"src": "/static/icon-180.png", "sizes": "180x180", "type": "image/png"},
