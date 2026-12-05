@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import load as ld
 from . import plans as pl
 from . import progress as prog
 from . import service as svc
@@ -238,6 +239,44 @@ def suggest(exercise_id: int, reps: str | None = None, sets: int | None = None, 
 
 
 # stats
+# muscle heatmap + hybrid load
+@app.get("/api/muscles")
+def muscles(days: int = 7, end: str | None = None):
+    return ld.muscle_volume(days, end)
+
+
+@app.get("/api/muscles/exercises")
+def muscles_exercises():
+    return ld.exercise_muscle_list()
+
+
+@app.put("/api/exercises/{eid}/muscles")
+def put_exercise_muscles(eid: int, body: dict[str, Any]):
+    return ld.set_exercise_muscles(eid, body.get("primary"), body.get("secondary"), bool(body.get("reset")))
+
+
+@app.get("/api/load")
+def load(weeks: int = 12):
+    return ld.hybrid_load(weeks)
+
+
+@app.get("/api/cardio")
+def cardio(days: int = 90):
+    return ld.list_cardio(days)
+
+
+@app.post("/api/cardio")
+async def cardio_import(request: Request):
+    body = await request.json()
+    items = body if isinstance(body, list) else body.get("activities") or [body]
+    return ld.import_cardio(items)
+
+
+@app.delete("/api/cardio/{cid}", status_code=204)
+def cardio_delete(cid: int):
+    ld.delete_cardio(cid)
+
+
 @app.get("/api/stats")
 def stats(days: int = 30):
     return svc.stats(days)

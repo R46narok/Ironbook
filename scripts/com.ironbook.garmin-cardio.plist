@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copies the last 14 days of Garmin runs/cardio into Ironbook for the hybrid load view. 08:30, 14:30, 21:30.
+     Install: cp scripts/com.ironbook.garmin-cardio.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.ironbook.garmin-cardio.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ironbook.garmin-cardio</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/stanimirkolev/IdeaProjects/ironbook/scripts/garmin_cardio.py</string>
+    <string>14</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>30</integer></dict>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/podman/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StandardOutPath</key><string>/Users/stanimirkolev/Library/Logs/ironbook-cardio.log</string>
+  <key>StandardErrorPath</key><string>/Users/stanimirkolev/Library/Logs/ironbook-cardio.log</string>
+</dict>
+</plist>

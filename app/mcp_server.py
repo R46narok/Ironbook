@@ -8,6 +8,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
+from . import load as ld
 from . import plans as pl
 from . import progress as prog
 from . import service as svc
@@ -149,6 +150,63 @@ def personal_records(exercise_id: int | None = None) -> list[Any]:
 def training_stats(days: int = 30) -> dict:
     """Totals for the last N days: workouts, working sets, volume, sets per muscle group, weekly breakdown."""
     return svc.stats(days)
+
+
+@mcp.tool()
+def muscle_heatmap(days: int = 7, end_date: str | None = None,
+                   format: Literal["markdown", "json"] = "markdown") -> Any:
+    """Weekly training volume per muscle (18 muscles) to spot lagging areas. Counts working sets in the last
+    `days` days ending end_date (default today): a set counts 1 for each primary muscle of the exercise and 0.5
+    for each secondary muscle. Includes the average of the previous 4 windows and a status per muscle
+    (none / low / building / optimal 10-20 sets a week / high)."""
+    d = ld.muscle_volume(days, end_date)
+    return ld.heatmap_markdown(d) if format == "markdown" else d
+
+
+@mcp.tool()
+def set_exercise_muscles(exercise: str, primary: list[str] | None = None, secondary: list[str] | None = None,
+                         reset: bool = False) -> dict:
+    """Override which muscles an exercise trains (by name or id) for the heatmap. Muscles: chest, front_delts,
+    side_delts, rear_delts, biceps, triceps, forearms, abs, obliques, traps, upper_back, lats, lower_back,
+    glutes, quads, hamstrings, adductors, calves. reset=true goes back to the automatic mapping."""
+    return ld.set_exercise_muscles(exercise, primary, secondary, reset)
+
+
+class CardioIn(BaseModel):
+    started_at: str = Field(description="Start time, UTC ISO (e.g. 2026-12-05T08:00:00Z)")
+    duration_min: float | None = None
+    duration_s: float | None = None
+    sport: str = "running"
+    name: str | None = None
+    distance_m: float | None = None
+    avg_hr: float | None = None
+    max_hr: float | None = None
+    training_load: float | None = Field(None, description="Garmin's training load for the activity, if known")
+    rpe: float | None = Field(None, description="Effort 1-10, used when there's no training load")
+    source: str = "manual"
+    external_id: str | None = Field(None, description="e.g. the Garmin activity id; re-sending updates it")
+    notes: str | None = None
+
+
+@mcp.tool()
+def log_cardio(activities: list[CardioIn]) -> dict:
+    """Add runs or other cardio (rides, swims) so they count in the hybrid load. Garmin runs are synced
+    automatically several times a day; use this for anything else. Same source+external_id updates."""
+    return ld.import_cardio([a.model_dump(exclude_none=True) for a in activities])
+
+
+@mcp.tool()
+def list_cardio(days: int = 30) -> list[dict]:
+    """Runs and other cardio stored in Ironbook for the last N days, each with its computed load."""
+    return ld.list_cardio(days)
+
+
+@mcp.tool()
+def hybrid_load(weeks: int = 12, format: Literal["markdown", "json"] = "markdown") -> Any:
+    """Lifting and running load on one scale (session-RPE units: minutes x effort), week by week, plus the
+    acute:chronic ratio of the last 7 days against the usual week and a warning when combined load spikes."""
+    d = ld.hybrid_load(weeks)
+    return ld.hybrid_markdown(d) if format == "markdown" else d
 
 
 @mcp.tool()

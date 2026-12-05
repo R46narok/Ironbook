@@ -1014,8 +1014,7 @@ async function viewRoutineEdit(id) {
 async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
   view.oninput = null; view.onclick = null;
   setTop('Progress', { right: '<a class="btn ghost sm" href="/api/export" download>Export</a>' });
-  const s = await api(`/stats?days=${days}`);
-  const maxMg = Math.max(1, ...Object.values(s.sets_by_muscle_group));
+  const [s, hl] = await Promise.all([api(`/stats?days=${days}`), api('/load?weeks=12')]);
   const wk = s.weekly;
   const maxV = Math.max(1, ...wk.map((w) => w.volume_kg));
   const bw = wk.length ? Math.min(40, 300 / wk.length - 6) : 0;
@@ -1029,10 +1028,142 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
       <div class="card"><b>${fmtKg(s.volume_kg)}</b><span class="small muted">Volume</span></div>
       <div class="card"><b>${s.working_sets}</b><span class="small muted">Working sets</span></div>
       <div class="card"><b>${fmtDur(s.avg_duration_min)}</b><span class="small muted">Avg duration</span></div></div>
+    <h2>Muscle heatmap</h2><div class="card heat" data-heat></div>
+    <h2>Hybrid load</h2><div class="card" data-hybrid></div>
     <h2>Weekly volume</h2><div class="card chart">${bars}</div>
-    <h2>Sets per muscle group</h2><div class="card">${Object.entries(s.sets_by_muscle_group).map(([m, n]) => `<div class="hbar"><span class="lab">${esc(m)}</span><div class="track"><div class="fill" style="width:${(n / maxMg) * 100}%"></div></div><span class="n">${n}</span></div>`).join('') || '<div class="empty small">No sets logged.</div>'}</div>
     <p class="small muted" style="margin-top:20px">${s.all_time_workouts} workouts logged all-time.</p>`;
+  await renderHeatmap($('[data-heat]'));
+  renderHybrid($('[data-hybrid]'), hl);
   $('[data-seg]').onclick = (e) => { const d = +e.target.dataset.d; if (d) { store.set('ironbook.statsDays', d); viewStats(d).then(() => countUps(view)); } };
+}
+
+/* ------------------------------------------------------------------ muscle heatmap + hybrid load */
+// Body regions for the left half of each figure (viewBox 0 0 200 400, centre line x=100); the right half is mirrored.
+const BODY = {
+  front: {
+    chest: 'M98 72 L98 112 Q87 119 75 113 Q66 106 67 92 Q69 79 81 73 Q90 70 98 72 Z',
+    front_delts: 'M79 70 Q68 76 65 90 Q63 99 58 104 Q52 99 52 89 Q53 74 65 67 Q72 65 79 70 Z',
+    side_delts: 'M62 66 Q50 70 47 84 Q45 95 49 103 L52 100 Q49 88 53 78 Q56 71 62 66 Z',
+    traps: 'M91 56 Q84 63 70 65 Q80 67 92 66 Z',
+    biceps: 'M50 108 Q45 122 47 140 Q53 146 59 141 Q64 124 61 107 Q56 103 50 108 Z',
+    forearms: 'M46 147 Q39 168 39 192 Q44 196 49 193 Q57 172 59 148 Q53 152 46 147 Z',
+    abs: 'M89 120 L98 120 L98 178 Q92 178 89 174 Q87 147 89 120 Z',
+    obliques: 'M86 118 Q76 118 72 126 Q71 150 75 166 Q80 175 87 176 Q84 147 86 118 Z',
+    quads: 'M73 190 Q64 222 68 260 Q76 268 86 264 Q94 234 95 204 Q85 199 73 190 Z',
+    adductors: 'M97 204 Q95 236 89 264 L94 263 Q99 235 99 206 Z',
+    calves: 'M70 284 Q64 314 70 352 L80 354 Q88 320 86 286 Q78 290 70 284 Z',
+  },
+  back: {
+    traps: 'M93 50 L100 50 L100 106 Q93 99 88 88 Q81 75 66 69 Q82 64 93 50 Z',
+    rear_delts: 'M66 69 Q55 71 51 85 Q49 95 53 102 Q58 93 64 87 Q71 79 80 76 Z',
+    side_delts: 'M62 66 Q50 70 47 84 Q45 95 49 103 L52 100 Q49 88 53 78 Q56 71 62 66 Z',
+    upper_back: 'M100 108 L100 126 Q91 123 86 113 Q82 101 84 89 Q91 100 100 108 Z',
+    lats: 'M82 88 Q71 93 70 108 Q72 134 86 156 L99 158 L99 129 Q88 125 83 112 Q79 100 82 88 Z',
+    lower_back: 'M87 159 L99 161 L99 184 L85 182 Q84 169 87 159 Z',
+    triceps: 'M50 108 Q45 122 47 140 Q53 146 59 141 Q64 124 61 107 Q56 103 50 108 Z',
+    forearms: 'M46 147 Q39 168 39 192 Q44 196 49 193 Q57 172 59 148 Q53 152 46 147 Z',
+    glutes: 'M99 188 L99 224 Q86 232 75 222 Q68 206 74 193 Q85 185 99 188 Z',
+    hamstrings: 'M75 228 Q66 248 70 272 Q78 278 86 274 Q94 252 96 230 Q86 234 75 228 Z',
+    adductors: 'M97 230 Q95 252 89 274 L94 273 Q99 252 99 231 Z',
+    calves: 'M70 284 Q61 302 65 324 Q70 344 75 354 L82 354 Q90 322 86 286 Q78 290 70 284 Z',
+  },
+};
+// Non-muscle parts drawn as a quiet silhouette.
+const BODY_BASE = 'M100 8 Q117 8 117 30 Q117 46 108 51 L109 60 Q126 66 134 68 Q150 72 153 88 Q156 100 152 110 Q156 124 153 142 Q161 166 161 194 Q162 206 156 210 Q150 212 150 200 L148 194 Q141 172 140 150 Q137 136 138 124 L130 112 Q130 150 125 168 Q128 182 126 196 Q136 228 132 262 Q128 270 122 276 Q136 314 130 354 Q132 364 136 372 L116 374 Q116 364 118 352 Q112 320 114 286 Q112 278 114 270 Q106 236 104 206 L100 204 L96 206 Q94 236 86 270 Q88 278 86 286 Q88 320 82 352 Q84 364 84 374 L64 372 Q68 364 70 354 Q64 314 78 276 Q72 270 68 262 Q64 228 74 196 Q72 182 75 168 Q70 150 70 112 L62 124 Q63 136 60 150 Q59 172 52 194 L50 200 Q50 212 44 210 Q38 206 39 194 Q39 166 47 142 Q44 124 48 110 Q44 100 47 88 Q50 72 66 68 Q74 66 91 60 L92 51 Q83 46 83 30 Q83 8 100 8 Z';
+const HEAT_LABEL = { none: 'Not trained', low: 'Low (<5)', building: 'Building (5-9)', optimal: 'Target (10-20)', high: 'High (20+)' };
+
+function bodyFigure(side, byMuscle, sel) {
+  const paths = Object.entries(BODY[side]).map(([m, d], i) => {
+    const st = byMuscle[m]?.status || 'none';
+    return `<path d="${d}" data-m="${m}" class="mz h-${st}${sel === m ? ' sel' : ''}" style="animation-delay:${80 + i * 35}ms"/>`;
+  }).join('');
+  return `<svg viewBox="30 0 140 404" class="body-fig" role="img" aria-label="${side} view">
+    <path d="${BODY_BASE}" class="body-base"/>
+    <g>${paths}</g><g transform="translate(200 0) scale(-1 1)">${paths}</g>
+    ${side === 'front' ? '<path d="M98.5 132h-8M98.5 146h-8M98.5 160h-8" class="abs-lines"/><path d="M101.5 132h8M101.5 146h8M101.5 160h8" class="abs-lines"/>' : ''}
+    <text x="100" y="396" text-anchor="middle">${side === 'front' ? 'Front' : 'Back'}</text></svg>`;
+}
+
+function muscleDetail(m) {
+  if (!m) return '<div class="small muted">Tap a muscle to see what trained it.</div>';
+  const delta = m.sets - m.avg_prev;
+  const trend = m.avg_prev || m.sets ? `<span class="trend ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(Math.round(delta * 10) / 10))} vs avg</span>` : '';
+  const tops = m.top_exercises.map((t) => `<li><span>${esc(t.name)}</span><b>${t.sets} sets</b></li>`).join('');
+  return `<div class="md-head"><span class="dot h-${m.status}"></span><b>${esc(m.label)}</b><span class="md-n">${fmtNum(m.sets)}</span><span class="small muted">sets</span>${trend}</div>
+    <div class="small muted">${m.direct_sets} direct · ${m.indirect_sets} as a helper (½) · prev 4-week avg ${fmtNum(m.avg_prev)}</div>
+    ${tops ? `<ul class="md-ex">${tops}</ul>` : '<div class="small muted" style="margin-top:6px">Nothing hit it in this window.</div>'}`;
+}
+
+let heatState = { offset: 0, sel: null };
+async function renderHeatmap(box, { animate = true } = {}) {
+  const end = new Date(); end.setDate(end.getDate() - heatState.offset * 7);
+  const d = await api(`/muscles?days=7&end=${localISO(end)}`);
+  const by = Object.fromEntries(d.muscles.map((m) => [m.muscle, m]));
+  const lag = d.muscles.filter((m) => m.sets > 0 && m.sets < d.target_sets_per_week[0]).sort((a, b) => a.sets - b.sets);
+  const untrained = d.muscles.filter((m) => !m.sets);
+  const range = heatState.offset === 0 ? 'Last 7 days' : `${fmtDay(d.from, { day: 'numeric', month: 'short' })} – ${fmtDay(d.to, { day: 'numeric', month: 'short' })}`;
+  box.innerHTML = `<div class="heat-nav"><button data-hn="1" aria-label="Previous week">‹</button><span>${range}</span><button data-hn="-1" ${heatState.offset === 0 ? 'disabled' : ''} aria-label="Next week">›</button></div>
+    <div class="bodies${animate ? ' anim' : ''}">${bodyFigure('front', by, heatState.sel)}${bodyFigure('back', by, heatState.sel)}</div>
+    <div class="heat-legend">${['none', 'low', 'building', 'optimal', 'high'].map((s) => `<span><i class="dot h-${s}"></i>${HEAT_LABEL[s]}</span>`).join('')}</div>
+    <div class="muscle-detail" data-md>${muscleDetail(by[heatState.sel])}</div>
+    ${lag.length ? `<div class="lagging"><div class="lbl">Below ${d.target_sets_per_week[0]} sets</div><div class="chips">${lag.map((m) => `<button class="chip h-${m.status}" data-pick="${m.muscle}">${esc(m.label)} <b>${fmtNum(m.sets)}</b></button>`).join('')}</div></div>` : ''}
+    ${untrained.length ? `<div class="lagging"><div class="lbl">Not trained</div><div class="small muted">${untrained.map((m) => esc(m.label)).join(' · ')}</div></div>` : ''}
+    ${!lag.length && !untrained.length ? '<div class="small" style="margin-top:10px;color:var(--good)">Every muscle hit at least 10 sets. 💪</div>' : ''}`;
+  const pick = (m) => {
+    heatState.sel = heatState.sel === m ? null : m;
+    box.querySelectorAll('.mz').forEach((p) => p.classList.toggle('sel', p.dataset.m === heatState.sel));
+    box.querySelector('[data-md]').innerHTML = muscleDetail(by[heatState.sel]);
+  };
+  box.onclick = (e) => {
+    const n = e.target.closest('[data-hn]');
+    if (n && !n.disabled) { heatState.offset = Math.max(0, heatState.offset + +n.dataset.hn); renderHeatmap(box, { animate: false }); return; }
+    const p = e.target.closest('[data-m],[data-pick]');
+    if (p) pick(p.dataset.m || p.dataset.pick);
+  };
+}
+
+const LOAD_STATUS = {
+  steady: ['Steady', 'good'], low: ['Light', 'blue'], caution: ['Climbing fast', 'warn'], spike: ['Load spike', 'bad'],
+  returning: ['Building back up', 'blue'], unknown: ['Not enough data', 'muted'],
+};
+function renderHybrid(box, d) {
+  const wk = d.weeks;
+  const max = Math.max(100, ...wk.map((w) => w.total), d.current.chronic_weekly_avg);
+  const W = 340, H = 170, top = 14, base = 140, n = wk.length, step = 300 / n, bw = Math.min(22, step - 6);
+  const y = (v) => base - (v / max) * (base - top);
+  const bars = wk.map((w, i) => {
+    const x = 32 + i * step + (step - bw) / 2;
+    let acc = 0;
+    const seg = [['lifting', 'ld-lift'], ['running', 'ld-run'], ['other_cardio', 'ld-other']].map(([k, cls]) => {
+      if (!w[k]) return '';
+      const y0 = y(acc), y1 = y(acc + w[k]); acc += w[k];
+      return `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(1, y0 - y1)}" class="${cls}"/>`;
+    }).join('');
+    const tip = `Week of ${fmtDay(w.week_start, { day: 'numeric', month: 'short' })}${w.current ? ' (so far)' : ''}: ${w.total} total · lifting ${w.lifting} (${w.lifting_sessions}×, ${fmtKg(w.tonnage_kg)}) · running ${w.running} (${w.runs}×, ${fmtNum(w.run_km)} km)${w.other_cardio ? ` · other ${w.other_cardio}` : ''}${w.change_pct != null ? ` · ${w.change_pct > 0 ? '+' : ''}${w.change_pct}% vs previous` : ''}`;
+    return `<g class="bar-grow${w.current ? ' cur' : ''}" style="animation-delay:${i * 45}ms"><title>${esc(tip)}</title>${seg}${w.spike ? `<text x="${x + bw / 2}" y="${y(w.total) - 4}" text-anchor="middle" class="spike">⚠</text>` : ''}</g>
+      ${i % 2 === (n - 1) % 2 ? `<text x="${x + bw / 2}" y="${base + 14}" text-anchor="middle">${fmtDay(w.week_start, { day: 'numeric', month: 'numeric' })}</text>` : ''}`;
+  }).join('');
+  const cy = y(d.current.chronic_weekly_avg);
+  const chart = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly lifting and running load">
+    <line x1="30" x2="334" y1="${base}" y2="${base}" class="axis"/>
+    ${bars}
+    ${d.current.chronic_weekly_avg ? `<line x1="30" x2="334" y1="${cy}" y2="${cy}" class="chronic"/><text x="334" y="${cy - 4}" text-anchor="end" class="chronic-t">usual week ${d.current.chronic_weekly_avg}</text>` : ''}
+    <text x="2" y="${top + 4}">${max}</text></svg>`;
+  const c = d.current;
+  const [label, tone] = LOAD_STATUS[c.status] || LOAD_STATUS.unknown;
+  const r = c.acwr == null ? null : Math.min(2, c.acwr);
+  const gauge = `<div class="acwr"><div class="acwr-track"><span style="left:0;width:40%" class="z-low"></span><span style="left:40%;width:25%" class="z-ok"></span><span style="left:65%;width:10%" class="z-warn"></span><span style="left:75%;width:25%" class="z-bad"></span>${r != null ? `<i style="left:${(r / 2) * 100}%"></i>` : ''}</div>
+    <div class="acwr-scale"><span>0</span><span style="left:40%">0.8</span><span style="left:65%">1.3</span><span style="left:75%">1.5</span><span style="left:100%">2+</span></div></div>`;
+  const kinds = [['lifting', 'Lifting', 'ld-lift'], ['running', 'Running', 'ld-run'], ['other_cardio', 'Other cardio', 'ld-other']]
+    .filter(([k]) => k !== 'other_cardio' || c.acute_by_kind[k] || c.chronic_by_kind[k]);
+  box.innerHTML = `<div class="load-status t-${tone}">
+      <div class="ls-top"><span class="status-chip t-${tone}">${label}</span><span class="ls-ratio">${c.acwr != null ? `<b>${c.acwr.toFixed(2)}</b><span class="small muted"> acute : chronic</span>` : ''}</span></div>
+      <p class="small">${esc(c.message)}</p>${gauge}
+      <div class="ls-split">${kinds.map(([k, lab, cls]) => `<div><span class="sw ${cls}"></span><span class="small muted">${lab}</span><b>${c.acute_by_kind[k]}</b><span class="small muted">usual ${c.chronic_by_kind[k]}</span></div>`).join('')}</div>
+    </div>
+    <div class="chart" style="margin-top:12px">${chart}</div>
+    <div class="ld-legend"><span><i class="sw ld-lift"></i>Lifting</span><span><i class="sw ld-run"></i>Running</span>${wk.some((w) => w.other_cardio) ? '<span><i class="sw ld-other"></i>Other cardio</span>' : ''}<span><i class="sw dash"></i>Usual week</span></div>
+    <details class="method"><summary>How load is counted</summary><p class="small muted">${esc(d.method)} Units are minutes × effort, so a hard hour in the gym is about 420 and a 30-minute tempo run about 240.${d.last_cardio_sync ? ` Garmin runs last synced ${fmtDay(d.last_cardio_sync.slice(0, 10), { day: 'numeric', month: 'short' })}.` : ' No Garmin runs synced yet.'}</p></details>`;
 }
 
 /* ------------------------------------------------------------------ boot */
@@ -1456,7 +1587,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
 router().then(() => {
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 300));
-  idle(() => prefetch('/routines', '/exercises', '/plans/active', '/plans', '/records', `/stats?days=${+(store.get('ironbook.statsDays') || 30)}`));
+  idle(() => prefetch('/load?weeks=12', `/muscles?days=7&end=${localISO()}`, '/routines', '/exercises', '/plans/active', '/plans', '/records', `/stats?days=${+(store.get('ironbook.statsDays') || 30)}`));
 });
 tickRest();
 window.addEventListener('load', moveTabIndicator);

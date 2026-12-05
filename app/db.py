@@ -105,6 +105,22 @@ CREATE TABLE IF NOT EXISTS readiness (
     notes TEXT, source TEXT, updated_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS cardio (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL DEFAULT 'manual',      -- garmin | manual
+    external_id TEXT,                           -- e.g. Garmin activity id
+    sport TEXT NOT NULL DEFAULT 'running',
+    name TEXT,
+    started_at TEXT NOT NULL,                   -- UTC ISO
+    duration_s REAL NOT NULL,
+    distance_m REAL, avg_hr REAL, max_hr REAL,
+    training_load REAL,                         -- Garmin's per-activity training load
+    rpe REAL, notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cardio_started ON cardio(started_at);
+
 CREATE TABLE IF NOT EXISTS routine_exercises (
     id INTEGER PRIMARY KEY,
     routine_id INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
@@ -202,6 +218,8 @@ def init_db() -> None:
         if "plan_day_id" not in cols:
             conn.execute("ALTER TABLE workouts ADD COLUMN plan_day_id INTEGER REFERENCES plan_days(id) ON DELETE SET NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_workouts_plan_day ON workouts(plan_day_id)")
+        if "muscles" not in {r[1] for r in conn.execute("PRAGMA table_info(exercises)")}:
+            conn.execute("ALTER TABLE exercises ADD COLUMN muscles TEXT")  # JSON override of the inferred muscle map
         if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
             conn.executemany(
                 "INSERT INTO exercises(name, muscle_group, equipment, kind) VALUES (?,?,?,?)",

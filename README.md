@@ -45,3 +45,13 @@ In a workout, an exercise's ••• menu → "Warm-up sets & plates" shows a w
 (per side on a barbell, on the belt for weighted pull-ups/dips, per hand for dumbbells) and can add the
 ramp as warm-up sets. Bar weight, available plates and dumbbell steps are in Settings, which also has a
 standalone plate calculator.
+
+## Muscle heatmap and hybrid load (Progress tab)
+- **Muscle heatmap:** front/back body map shaded by working sets per muscle in a 7-day window (primary muscle = 1 set,
+  secondary = ½; target 10-20 a week). Muscles per exercise are inferred from the name; override with the
+  `set_exercise_muscles` MCP tool or `PUT /api/exercises/{id}/muscles`. MCP: `muscle_heatmap`.
+- **Hybrid load:** lifting and Garmin cardio on one session-RPE scale (minutes × effort), weekly stacked bars, and the
+  acute:chronic ratio (last 7 days vs the usual week of the 4 before) with a warning above 1.3 / 1.5.
+  MCP: `hybrid_load`, `log_cardio`, `list_cardio`.
+- Garmin cardio sync: `python3 scripts/garmin_cardio.py [days]` (default 14; 200 to backfill). Schedule it with
+  `scripts/com.ironbook.garmin-cardio.plist` (copy to ~/Library/LaunchAgents and `launchctl load` it).
