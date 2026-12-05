@@ -2,14 +2,13 @@
 
 Self-hosted workout logger: mobile web app (installable PWA) + REST API + MCP server, one container.
 
-- UI: https://air.tailb5958c.ts.net (via `tailscale serve`), locally http://127.0.0.1:8710
+- UI: https://air.tailb5958c.ts.net (via `tailscale serve`), also http://100.95.48.85:8710 (Tailscale IP) and http://air.tailb5958c.ts.net; locally http://127.0.0.1:8711
 - MCP (streamable HTTP, stateless): `https://air.tailb5958c.ts.net/mcp`
 - REST docs: `/api/docs`
 - Data: SQLite in Podman volume `ironbook-data` (`/data/ironbook.db`). Export: `/api/export`.
 
 ## Deploy / update
-    ./deploy.sh                                              # build + (re)start container on 127.0.0.1:8710
-    tailscale serve --bg --https=443 http://127.0.0.1:8710   # once; persists across reboots
+    ./deploy.sh                                              # build, (re)start container, apply tailscale serve
 
 ## Connect an agent
     claude mcp add --transport http ironbook https://air.tailb5958c.ts.net/mcp
