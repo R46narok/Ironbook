@@ -1449,6 +1449,9 @@ function renderInstall() {
   $('[data-x]', slot).onclick = () => { store.set('ironbook.installDismissed', true); renderInstall(); };
 }
 
+/* iOS Safari ignores user-scalable=no: block pinch zoom explicitly. */
+['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
 router().then(() => {

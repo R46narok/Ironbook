@@ -203,7 +203,7 @@ label.lbl { display: block; font-size: 12px; font-weight: 600; letter-spacing: .
 .ex-head { display: flex; align-items: center; gap: 10px; padding: 0 4px; }
 .ex-head .avatar { width: 36px; height: 36px; font-size: 12px; }
 .ex-head a { font: 650 17px/1.2 var(--display); letter-spacing: -.02em; flex: 1; color: var(--text); }
-.ex-note { width: 100%; border: 0; background: none; color: var(--muted); font-size: 14px; padding: 6px 4px 2px; outline: none; }
+.ex-note { width: 100%; border: 0; background: none; color: var(--muted); font-size: 16px; padding: 6px 4px 2px; outline: none; }
 .sets { width: 100%; border-collapse: separate; border-spacing: 0 5px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .sets th { font-size: 10.5px; color: var(--muted); font-weight: 700; padding: 4px 2px 0; text-align: center; text-transform: uppercase; letter-spacing: .1em; }
 .sets td { padding: 0 2px; text-align: center; transition: background .2s; }
@@ -497,7 +497,7 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .edit-ex { display: grid; grid-template-columns: 1fr 52px 64px 64px 28px; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .edit-ex:first-child { border-top: 0; }
 .edit-ex .nm { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.edit-ex input { width: 100%; height: 38px; text-align: center; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font: 600 15px var(--display); outline: none; }
+.edit-ex input { width: 100%; height: 38px; text-align: center; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font: 600 16px var(--display); outline: none; }
 .edit-ex input:focus { border-color: var(--accent); }
 .edit-ex .hd { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; text-align: center; }
 .plan-chip { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 2px; font-size: 13px; font-weight: 600; color: var(--accent); }
@@ -592,3 +592,10 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .plate-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .plate-pick button { min-width: 48px; height: 40px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font: 650 14px var(--display); color: var(--muted); }
 .plate-pick button.on { background: var(--grad); color: var(--accent-ink); border-color: transparent; }
+
+/* ================================================================ no zoom, no sideways scroll (app-like on iPhone) */
+html, body { overflow-x: hidden; max-width: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { touch-action: manipulation; }           /* no double-tap zoom */
+input, select, textarea { font-size: max(16px, 1em); }  /* iOS zooms into fields under 16px */
+main, .topbar, .sheet { max-width: min(720px, 100vw); }
+img, svg, canvas, table { max-width: 100%; }
