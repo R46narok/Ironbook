@@ -1,13 +1,24 @@
 {
+  "id": "/",
   "name": "Ironbook",
   "short_name": "Ironbook",
-  "start_url": "/",
+  "description": "Log workouts, track records and progress.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
   "background_color": "#08090b",
   "theme_color": "#08090b",
+  "categories": ["health", "fitness", "sports"],
   "icons": [
-    {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"},
-    {"src": "/static/icon-180.png", "sizes": "180x180", "type": "image/png"},
-    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ],
+  "shortcuts": [
+    {"name": "Start workout", "short_name": "Start", "url": "/?source=pwa#/start", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Progress", "url": "/?source=pwa#/stats", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]}
   ]
 }

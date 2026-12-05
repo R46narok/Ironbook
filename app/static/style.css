@@ -306,3 +306,9 @@ tr.done .check svg { stroke: var(--accent-ink); }
 .detail-sets td:first-child { width: 40px; }
 .detail-sets td:first-child span { display: inline-flex; width: 26px; height: 26px; border-radius: 8px; background: var(--surface-2); align-items: center; justify-content: center; font: 700 12px var(--display); color: var(--muted); }
 .detail-sets td b { font-family: var(--display); font-weight: 600; letter-spacing: -.01em; }
+
+/* ---------- install banner */
+.install { margin-top: 14px; padding: 14px 14px 14px 18px; border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.install b { font-family: var(--display); letter-spacing: -.01em; }
+.ios-share { display: inline-block; width: 14px; height: 16px; vertical-align: -3px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 28' fill='none' stroke='%23c6ff3d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v15M7 7l5-5 5 5M5 12H3v14h18V12h-2'/%3E%3C/svg%3E"); }
+@media (display-mode: standalone) { .topbar { padding-top: calc(env(safe-area-inset-top) + 6px); } }

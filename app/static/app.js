@@ -243,6 +243,7 @@ function newExerciseForm(prefill = '') {
 const routes = [
   [/^#?\/?$/, viewHome, 'home'],
   [/^#\/workout$/, viewWorkout, 'workout'],
+  [/^#\/start$/, () => (draft ? go('#/workout') : startWorkout()), 'workout'],
   [/^#\/w\/(\d+)$/, viewWorkoutDetail, 'home'],
   [/^#\/exercises$/, viewExercises, 'exercises'],
   [/^#\/exercises\/(\d+)$/, viewExercise, 'exercises'],
@@ -296,8 +297,9 @@ async function viewHome() {
   topbar.innerHTML = `<div class="brand"><div class="logo"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 7v10M17 7v10M4.5 9.5v5M19.5 9.5v5"/></svg></div><h1>Ironbook</h1></div>`;
   view.innerHTML = `<section class="hero" data-hero><div class="greet">${greeting()}</div><div class="big">Ready to <em>lift</em>?</div><div data-week></div>
       <button class="btn primary block xl" data-start>${draft ? 'Resume workout' : 'Start workout'}</button></section>
-    <div data-routines></div><h2>History</h2><div data-feed></div><div data-more></div>`;
+    <div data-install></div><div data-routines></div><h2>History</h2><div data-feed></div><div data-more></div>`;
   $('[data-start]').onclick = () => (draft ? go('#/workout') : startWorkout());
+  renderInstall();
   const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const [routines, workouts, week] = await Promise.all([api('/routines'), api('/workouts?limit=20'), api(`/workouts?limit=50&since=${encodeURIComponent(monday.toISOString())}`)]);
   const trained = new Set(week.map((w) => new Date(w.started_at).toDateString()));
@@ -688,6 +690,28 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
 }
 
 /* ------------------------------------------------------------------ boot */
+/* ------------------------------------------------------------------ install as app */
+let installPrompt = null;
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; renderInstall(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); toast('Ironbook installed'); });
+
+function renderInstall() {
+  const slot = $('[data-install]');
+  if (!slot) return;
+  if (isStandalone() || store.get('ironbook.installDismissed')) { slot.innerHTML = ''; return; }
+  let body;
+  if (installPrompt) body = '<div class="grow"><b>Install Ironbook</b><div class="small muted">Full screen, home screen icon, works offline.</div></div><button class="btn primary sm" data-inst>Install</button>';
+  else if (isIOS()) body = `<div class="grow"><b>Add to Home Screen</b><div class="small muted">Tap <span class="ios-share" aria-label="Share"></span> Share, then <b>Add to Home Screen</b>.${location.protocol === 'https:' ? '' : ' Use the https:// address for offline support.'}</div></div>`;
+  else { slot.innerHTML = ''; return; }
+  slot.innerHTML = `<div class="install card"><div class="row">${body}<button class="btn ghost sm" data-x aria-label="Dismiss">✕</button></div></div>`;
+  const b = $('[data-inst]', slot);
+  if (b) b.onclick = async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; renderInstall(); };
+  $('[data-x]', slot).onclick = () => { store.set('ironbook.installDismissed', true); renderInstall(); };
+}
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
 router();
 tickRest();
