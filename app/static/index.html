@@ -11,6 +11,18 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Ironbook">
 <title>Ironbook</title>
+<script>
+/* Apply theme, accent and motion before first paint (Settings are stored on this device). */
+(function () {
+  var s = {}; try { s = JSON.parse(localStorage.getItem('ironbook.settings.v1')) || {}; } catch (e) {}
+  var r = document.documentElement, mq = window.matchMedia('(prefers-color-scheme: light)');
+  var mode = s.theme === 'light' || s.theme === 'dark' ? s.theme : (mq.matches ? 'light' : 'dark');
+  r.dataset.mode = mode;
+  if (s.accent && s.accent !== 'lime') r.dataset.accent = s.accent;
+  if (s.motion === 'reduce' || s.motion === 'full') r.dataset.motion = s.motion;
+  document.querySelector('meta[name="theme-color"]').content = mode === 'light' ? '#f3f4f1' : '#08090b';
+})();
+</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png">
@@ -31,6 +43,7 @@
   <a href="#/routines" data-tab="routines"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>Routines</span></a>
   <a href="#/exercises" data-tab="exercises"><svg viewBox="0 0 24 24"><path d="M2 12h3M19 12h3M5 8v8M19 8v8M8 6v12M16 6v12M8 12h8"/></svg><span>Exercises</span></a>
   <a href="#/stats" data-tab="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Progress</span></a>
+  <a href="#/settings" data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
 </nav>
 <div id="modal" class="modal hidden"></div>
 <div id="toast" class="toast hidden"></div>

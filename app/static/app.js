@@ -94,6 +94,57 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
+/* ------------------------------------------------------------------ settings (per device) */
+const SETTINGS_KEY = 'ironbook.settings.v1';
+const SETTINGS_DEFAULTS = { theme: 'auto', accent: 'lime', motion: 'auto', haptics: true, sound: false, confetti: true, wakeLock: true };
+let settings = { ...SETTINGS_DEFAULTS, ...(store.get(SETTINGS_KEY) || {}) };
+const themeMq = window.matchMedia('(prefers-color-scheme: light)');
+function applySettings() {
+  const r = document.documentElement;
+  const mode = settings.theme === 'light' || settings.theme === 'dark' ? settings.theme : (themeMq.matches ? 'light' : 'dark');
+  r.dataset.mode = mode;
+  if (settings.accent && settings.accent !== 'lime') r.dataset.accent = settings.accent; else delete r.dataset.accent;
+  if (settings.motion === 'auto') delete r.dataset.motion; else r.dataset.motion = settings.motion;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = mode === 'light' ? '#f3f4f1' : '#08090b';
+}
+function setSetting(k, v) { settings[k] = v; store.set(SETTINGS_KEY, settings); applySettings(); manageWakeLock(); }
+themeMq.addEventListener?.('change', () => { if (settings.theme === 'auto') applySettings(); });
+applySettings();
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function buzz(pattern) { if (settings.haptics && navigator.vibrate) navigator.vibrate(pattern); }
+
+let audioCtx = null;
+function unlockAudio() {
+  if (!settings.sound) return;
+  try { audioCtx ||= new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch { /* no audio */ }
+}
+function chime() {
+  if (!settings.sound) return;
+  unlockAudio();
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  [0, 0.18, 0.36].forEach((d, i) => {
+    const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = i === 2 ? 1175 : 880;
+    g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.35, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16);
+    o.connect(g).connect(audioCtx.destination); o.start(t + d); o.stop(t + d + 0.18);
+  });
+}
+
+/* Keep the screen on while a workout is open (needs a secure context, i.e. the https:// address). */
+let wakeLock = null;
+async function manageWakeLock() {
+  const want = settings.wakeLock && draft && currentTab === 'workout' && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', manageWakeLock);
+
 let draft = store.get(DRAFT_KEY);
 const saveDraft = () => (draft ? store.set(DRAFT_KEY, draft) : store.del(DRAFT_KEY));
 
@@ -140,7 +191,7 @@ function editWorkout(w) {
 
 /* ------------------------------------------------------------------ rest timer */
 let rest = store.get(REST_KEY) || { default: 90, endsAt: null, total: 0 };
-function startRest(sec = rest.default) { rest.endsAt = Date.now() + sec * 1000; rest.total = sec; store.set(REST_KEY, rest); tickRest(); }
+function startRest(sec = rest.default) { unlockAudio(); rest.endsAt = Date.now() + sec * 1000; rest.total = sec; store.set(REST_KEY, rest); tickRest(); }
 function stopRest() { rest.endsAt = null; store.set(REST_KEY, rest); tickRest(); }
 function tickRest() {
   const el = $('#rest');
@@ -150,7 +201,7 @@ function tickRest() {
   if (currentTab !== 'workout' && left > 0) { el.classList.add('hidden'); el.innerHTML = ''; return; }
   if (left <= 0) {
     rest.endsAt = null; store.set(REST_KEY, rest); el.classList.add('hidden');
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    buzz([200, 100, 200]); chime();
     toast('Rest over. Next set!');
     return;
   }
@@ -283,10 +334,11 @@ const routes = [
   [/^#\/stats$/, viewStats, 'stats'],
   [/^#\/plan$/, viewPlan, 'plan'],
   [/^#\/plan\/new$/, viewPlanNew, 'plan'],
+  [/^#\/settings$/, viewSettings, 'settings'],
 ];
 
 /* ------------------------------------------------------------------ motion */
-const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduceMotion = () => settings.motion === 'reduce' || (settings.motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 let lastDepth = 1;
 let celebrate = false;
 
@@ -348,7 +400,7 @@ function confetti() {
   document.body.appendChild(c);
   const ctx = c.getContext('2d');
   ctx.scale(dpr, dpr);
-  const colors = ['#e3ff4f', '#9dff3d', '#3dffb4', '#ffffff', '#7c9bff', '#ffc94d'];
+  const colors = [cssVar('--g1'), cssVar('--g2'), cssVar('--g3'), '#ffffff', '#7c9bff', '#ffc94d'];
   const parts = Array.from({ length: 140 }, () => ({
     x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.35,
     vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4,
@@ -381,6 +433,7 @@ async function router(opts = {}) {
       $('#tabs').classList.toggle('hidden', tab === 'workout');
       moveTabIndicator();
       renderActiveBar(tab);
+      manageWakeLock();
       view.oninput = null; view.onclick = null; view.onchange = null;
       const depth = (h.match(/\//g) || []).length + (/^#\/(workout|start)$/.test(h) ? 1 : 0);
       let full = false;
@@ -610,7 +663,7 @@ function onSetClick(e) {
       if (ex.kind === 'weight_reps' && s.reps == null) { toast('Enter reps first'); return; }
       s.done = true;
       if (draft.mode === 'new' && rest.default && s.set_type !== 'warmup') startRest();
-      if (navigator.vibrate) navigator.vibrate(15);
+      buzz(15);
     } else s.done = false;
     redrawEx();
     if (s.done) {
@@ -702,7 +755,7 @@ async function viewWorkoutDetail(id) {
   if (celebrate) {
     celebrate = false;
     const nPr = $$('.pr', view).length;
-    setTimeout(() => { confetti(); if (nPr) toast(`🏆 ${nPr} new personal record${nPr > 1 ? 's' : ''}!`, 3200); }, 250);
+    setTimeout(() => { if (settings.confetti) confetti(); if (nPr) toast(`🏆 ${nPr} new personal record${nPr > 1 ? 's' : ''}!`, 3200); }, 250);
   }
   $('[data-repeat]').onclick = () => startWorkout({ from: w });
   $('[data-edit]').onclick = () => editWorkout(w);
@@ -752,10 +805,10 @@ function lineChart(points, { unit = 'kg', h = 170 } = {}) {
   const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Trend chart">
     ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${L - 4}" y="${sy(t) + 3}" text-anchor="end">${Math.round(t)}</text>`).join('')}
-    <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9dff3d" stop-opacity=".28"/><stop offset="1" stop-color="#9dff3d" stop-opacity="0"/></linearGradient></defs>
+    <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" style="stop-color:var(--g1)"/><stop offset="1" style="stop-color:var(--g3)"/></linearGradient><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--g2)" stop-opacity=".28"/><stop offset="1" style="stop-color:var(--g2)" stop-opacity="0"/></linearGradient></defs>
     <path d="${path}L${sx(Math.max(...xs)).toFixed(1)},${H - B}L${sx(Math.min(...xs)).toFixed(1)},${H - B}Z" fill="url(#la)" class="area"/>
     <path class="draw" pathLength="1" d="${path}" fill="none" stroke="url(#lg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-    ${points.map((p) => `<circle cx="${sx(+new Date(p.x))}" cy="${sy(p.y)}" r="3.5" fill="var(--bg)" stroke="#9dff3d" stroke-width="2"/>`).join('')}
+    ${points.map((p) => `<circle cx="${sx(+new Date(p.x))}" cy="${sy(p.y)}" r="3.5" fill="var(--bg)" style="stroke:var(--g2)" stroke-width="2"/>`).join('')}
     <text x="${L}" y="${H - 4}">${fmtDate(points[0].x, { day: 'numeric', month: 'short' })}</text>
     <text x="${W - R}" y="${H - 4}" text-anchor="end">${fmtDate(points.at(-1).x, { day: 'numeric', month: 'short' })}</text>
     <text x="${W - R}" y="${T + 2}" text-anchor="end">${unit}</text></svg>`;
@@ -838,7 +891,7 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
   const wk = s.weekly;
   const maxV = Math.max(1, ...wk.map((w) => w.volume_kg));
   const bw = wk.length ? Math.min(40, 300 / wk.length - 6) : 0;
-  const bars = wk.length ? `<svg viewBox="0 0 340 150" role="img" aria-label="Weekly volume"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient></defs>${wk.map((w, i) => {
+  const bars = wk.length ? `<svg viewBox="0 0 340 150" role="img" aria-label="Weekly volume"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--g1)"/><stop offset="1" style="stop-color:var(--g3)"/></linearGradient></defs>${wk.map((w, i) => {
     const x = 30 + i * (300 / wk.length); const hgt = (w.volume_kg / maxV) * 110;
     return `<rect x="${x}" y="${125 - hgt}" width="${bw}" height="${Math.max(hgt, 1)}" rx="6" fill="url(#bg)" class="bar-grow" style="animation-delay:${i * 60}ms"><title>${w.week_start}: ${fmtKg(w.volume_kg)}, ${w.workouts} workouts</title></rect><text x="${x + bw / 2}" y="140" text-anchor="middle">${fmtDate(w.week_start, { day: 'numeric', month: 'numeric' })}</text>`;
   }).join('')}<text x="2" y="14">${fmtKg(maxV)}</text></svg>` : '<div class="empty small">No data in this range.</div>';
@@ -899,7 +952,7 @@ function sessionCard(day, { label, today = false } = {}) {
 
 function ring(pct) {
   const r = 32; const c = 2 * Math.PI * r; const v = Math.max(0, Math.min(100, pct ?? 0));
-  return `<div class="ring"><svg viewBox="0 0 78 78"><defs><linearGradient id="ringgrad" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient></defs>
+  return `<div class="ring"><svg viewBox="0 0 78 78"><defs><linearGradient id="ringgrad" x1="0" x2="1" y1="0" y2="1"><stop offset="0" style="stop-color:var(--g1)"/><stop offset="1" style="stop-color:var(--g3)"/></linearGradient></defs>
     <circle class="bg" cx="39" cy="39" r="${r}"/><circle class="fg" cx="39" cy="39" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c}" data-off="${c * (1 - v / 100)}"/></svg><b>${pct == null ? '–' : `${pct}%`}</b></div>`;
 }
 
@@ -1106,6 +1159,76 @@ async function viewPlanNew() {
 }
 
 /* ------------------------------------------------------------------ install as app */
+/* ------------------------------------------------------------------ settings view */
+function viewSettings() {
+  setTop('Settings');
+  const sw = (key, on, disabled = false) => `<button class="switch" role="switch" aria-checked="${!!on}" data-sw="${key}"${disabled ? ' disabled' : ''}></button>`;
+  const item = (label, sub, control) => `<div class="item"><div class="grow"><div class="lbl">${label}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${control}</div>`;
+  const themes = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
+  const accents = [['lime', '#e3ff4f', '#3dffb4'], ['ocean', '#7ef0ff', '#7c9bff'], ['ember', '#ffd166', '#ff6b6b'], ['violet', '#f0a6ff', '#818cf8']];
+  const restOpts = [0, 60, 90, 120, 150, 180, 240];
+  const statsDays = +(store.get('ironbook.statsDays') || 30);
+  const canVibrate = !!navigator.vibrate;
+  const canWake = 'wakeLock' in navigator;
+  const wakeSub = canWake ? 'Screen stays on while a workout is open.'
+    : window.isSecureContext ? 'Not supported by this browser.' : 'Only works on the https:// address.';
+  const mcpUrl = `${location.origin}/mcp`;
+  view.innerHTML = `
+    <h2>Appearance</h2>
+    <div class="list set-list">
+      <div class="set-block"><div class="lbl">Theme</div>
+        <div class="theme-pick" data-pick-theme>${themes.map(([k, l]) => `<button class="${settings.theme === k ? 'on' : ''}" data-t="${k}"><span class="pv ${k}"></span>${l}</button>`).join('')}</div>
+        <div class="sub small muted" style="margin-top:8px">Auto follows your phone's light/dark setting.</div></div>
+      <div class="set-block"><div class="lbl">Accent</div>
+        <div class="swatches" data-pick-accent>${accents.map(([k, a, b]) => `<button class="${settings.accent === k ? 'on' : ''}" data-a="${k}" aria-label="${k}" style="background:linear-gradient(135deg, ${a}, ${b})"></button>`).join('')}</div></div>
+      ${item('Animations', 'Reduced turns off transitions and count-ups.', `<div class="seg" data-pick-motion>${[['auto', 'Auto'], ['full', 'Full'], ['reduce', 'Reduced']].map(([k, l]) => `<button class="${settings.motion === k ? 'on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>`)}
+      ${item('Celebrate records', 'Confetti when a workout sets a PR.', sw('confetti', settings.confetti))}
+    </div>
+    <h2>Workout</h2>
+    <div class="list set-list">
+      ${item('Rest timer', 'Starts after each completed working set.', `<select class="field" data-rest-def>${restOpts.map((v) => `<option value="${v}"${v === rest.default ? ' selected' : ''}>${v ? fmtSec(v) : 'Off'}</option>`).join('')}</select>`)}
+      ${item('Sound when rest ends', 'A short chime. Your phone must not be on silent.', sw('sound', settings.sound))}
+      ${item('Vibration', canVibrate ? 'Haptic tap on set done and when rest ends.' : 'Not supported on iPhone browsers.', sw('haptics', settings.haptics && canVibrate, !canVibrate))}
+      ${item('Keep screen awake', wakeSub, sw('wakeLock', settings.wakeLock && canWake, !canWake))}
+    </div>
+    <h2>Progress</h2>
+    <div class="list set-list">
+      ${item('Default period', 'What the Progress tab opens on.', `<div class="seg" data-days>${[7, 30, 90, 365].map((d) => `<button class="${d === statsDays ? 'on' : ''}" data-d="${d}">${d === 365 ? '1y' : `${d}d`}</button>`).join('')}</div>`)}
+    </div>
+    <h2>Data</h2>
+    <div class="list set-list">
+      <a class="item" href="/api/export" download="ironbook-export.json"><div class="grow"><div class="lbl">Export all data</div><div class="sub">Workouts, routines and plans as JSON.</div></div><span class="muted">↓</span></a>
+      <button class="item" data-clear><div class="grow"><div class="lbl">Refresh cached data</div><div class="sub">Clears offline copies on this device. Your log is safe on the server.</div></div><span class="muted">↻</span></button>
+      <button class="item" data-mcp><div class="grow"><div class="lbl">Agent (MCP) address</div><div class="sub"><code>${esc(mcpUrl)}</code></div></div><span class="muted small">Copy</span></button>
+    </div>
+    <div data-install style="margin-top:14px"></div>
+    <div class="about">Ironbook · settings are saved on this device</div>`;
+  renderInstall();
+  view.onclick = async (e) => {
+    const t = e.target.closest('[data-t],[data-a],[data-m],[data-sw],[data-d],[data-clear],[data-mcp]');
+    if (!t) return;
+    if (t.dataset.t) { setSetting('theme', t.dataset.t); $$('[data-pick-theme] button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if (t.dataset.a) { setSetting('accent', t.dataset.a); $$('[data-pick-accent] button').forEach((b) => b.classList.toggle('on', b === t)); moveTabIndicator(); }
+    else if (t.dataset.m) { setSetting('motion', t.dataset.m); $$('[data-pick-motion] button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if (t.dataset.sw) {
+      const k = t.dataset.sw; const v = t.getAttribute('aria-checked') !== 'true';
+      setSetting(k, v); t.setAttribute('aria-checked', String(v));
+      if (k === 'sound' && v) chime();
+      if (k === 'haptics' && v) buzz(30);
+    } else if (t.dataset.d) { store.set('ironbook.statsDays', +t.dataset.d); $$('[data-days] button').forEach((b) => b.classList.toggle('on', b === t)); }
+    else if ('clear' in t.dataset) {
+      apiCache.clear();
+      if (window.caches) for (const k of await caches.keys()) if (k.startsWith('ironbook')) await caches.delete(k);
+      toast('Cached data cleared');
+    } else if ('mcp' in t.dataset) {
+      try { await navigator.clipboard.writeText(mcpUrl); toast('Copied'); } catch { prompt('MCP address', mcpUrl); }
+    }
+  };
+  view.onchange = (e) => {
+    if (e.target.matches('[data-rest-def]')) { rest.default = +e.target.value; store.set(REST_KEY, rest); toast(rest.default ? `Rest timer ${fmtSec(rest.default)}` : 'Rest timer off'); }
+  };
+}
+
 let installPrompt = null;
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
