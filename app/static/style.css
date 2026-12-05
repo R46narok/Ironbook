@@ -312,3 +312,96 @@ tr.done .check svg { stroke: var(--accent-ink); }
 .install b { font-family: var(--display); letter-spacing: -.01em; }
 .ios-share { display: inline-block; width: 14px; height: 16px; vertical-align: -3px; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 28' fill='none' stroke='%23c6ff3d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2v15M7 7l5-5 5 5M5 12H3v14h18V12h-2'/%3E%3C/svg%3E"); }
 @media (display-mode: standalone) { .topbar { padding-top: calc(env(safe-area-inset-top) + 6px); } }
+
+/* ================================================================ motion */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); }
+
+/* sliding tab indicator (replaces the per-tab background) */
+.tabs { position: fixed; }
+.tabs a { position: relative; z-index: 1; transition: color .25s; }
+.tabs a.on { background: none; }
+.tab-ind { position: absolute; left: 7px; top: 7px; bottom: 7px; width: 0; border-radius: 19px; background: var(--grad);
+  box-shadow: 0 4px 18px rgba(160, 255, 60, .3); transition: transform .42s var(--spring), width .3s var(--ease-out), opacity .2s; z-index: 0; }
+.tabs a.on svg { animation: tab-bounce .45s var(--spring); }
+@keyframes tab-bounce { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+
+/* screen transitions */
+#view.enter-fwd { animation: view-fwd .28s var(--ease-out); }
+#view.enter-back { animation: view-back .28s var(--ease-out); }
+@keyframes view-fwd { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes view-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+
+/* staggered entry for cards and rows while a screen is entering */
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+#view.entering :is(.card, .ex, .list, .quick button, .hero, .stat-grid > .card, .install) { animation: rise .4s var(--ease-out) both; }
+#view.entering :is(.card, .ex, .quick button, .stat-grid > .card):nth-child(2) { animation-delay: .05s; }
+#view.entering :is(.card, .ex, .quick button, .stat-grid > .card):nth-child(3) { animation-delay: .1s; }
+#view.entering :is(.card, .ex, .quick button, .stat-grid > .card):nth-child(4) { animation-delay: .15s; }
+#view.entering :is(.card, .ex, .quick button, .stat-grid > .card):nth-child(5) { animation-delay: .2s; }
+#view.entering :is(.card, .ex, .quick button, .stat-grid > .card):nth-child(n+6) { animation-delay: .25s; }
+#view.entering .list .item { animation: rise .45s var(--ease-out) both; }
+#view.entering .list .item:nth-child(2) { animation-delay: .03s; } #view.entering .list .item:nth-child(3) { animation-delay: .06s; }
+#view.entering .list .item:nth-child(4) { animation-delay: .09s; } #view.entering .list .item:nth-child(5) { animation-delay: .12s; }
+#view.entering .list .item:nth-child(6) { animation-delay: .15s; } #view.entering .list .item:nth-child(7) { animation-delay: .18s; }
+#view.entering .list .item:nth-child(n+8) { animation-delay: .21s; }
+
+/* home hero */
+.hero .big em { background-size: 200% 100%; animation: sheen 5s ease-in-out infinite; }
+@keyframes sheen { 0%, 100% { background-position: 0% 0; } 50% { background-position: 100% 0; } }
+#view.entering .week .day .dot { animation: dot-in .45s var(--spring) both; }
+#view.entering .week .day:nth-child(1) .dot { animation-delay: .12s; } #view.entering .week .day:nth-child(2) .dot { animation-delay: .16s; }
+#view.entering .week .day:nth-child(3) .dot { animation-delay: .2s; } #view.entering .week .day:nth-child(4) .dot { animation-delay: .24s; }
+#view.entering .week .day:nth-child(5) .dot { animation-delay: .28s; } #view.entering .week .day:nth-child(6) .dot { animation-delay: .32s; }
+#view.entering .week .day:nth-child(7) .dot { animation-delay: .36s; }
+@keyframes dot-in { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: none; } }
+.week .day.today .dot { animation: today 2.4s ease-in-out infinite; }
+@keyframes today { 0%, 100% { border-color: var(--accent); } 50% { border-color: transparent; } }
+.btn.primary { position: relative; overflow: hidden; }
+.hero .btn.primary::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%); transform: translateX(-120%); animation: shine 4.5s ease-in-out 1s infinite; }
+@keyframes shine { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+
+/* set completion */
+.sets tr.pop .check { animation: check-pop .45s var(--spring); }
+.sets tr.pop .check svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: check-draw .35s .08s var(--ease-out) forwards; }
+.sets tr.pop td { animation: row-flash .7s var(--ease-out); }
+@keyframes check-pop { 0% { transform: scale(.6); } 55% { transform: scale(1.18); } 100% { transform: none; } }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+@keyframes row-flash { 0% { background: color-mix(in srgb, var(--good) 40%, transparent); } 100% { background: color-mix(in srgb, var(--good) 13%, transparent); } }
+.ex.all-done { animation: ex-done .9s var(--ease-out); }
+@keyframes ex-done { 0% { box-shadow: 0 0 0 0 rgba(61, 255, 180, .45); border-color: var(--good); } 100% { box-shadow: 0 0 0 14px rgba(61, 255, 180, 0); } }
+
+/* rest timer */
+.rest { animation: rest-in .4s var(--spring); }
+@keyframes rest-in { from { transform: translate(-50%, 30px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.rest.ending .t { color: var(--accent); animation: tick 1s ease-in-out infinite; }
+@keyframes tick { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.12); } }
+.active-bar { animation: rest-in .4s var(--spring); }
+
+/* PR badges and celebration */
+.pr { background-size: 200% 100%; animation: pr-in .5s var(--spring) both, sheen 2.5s ease-in-out .5s infinite; }
+@keyframes pr-in { from { transform: scale(0) rotate(-12deg); } to { transform: none; } }
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 70; pointer-events: none; }
+.toast { animation: toast-in .45s var(--spring); }
+@keyframes toast-in { from { transform: translate(-50%, -16px) scale(.92); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* charts */
+.chart .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s .15s var(--ease-out) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.chart .area { animation: fade-in .8s .6s both; }
+.chart circle { animation: fade-in .3s .9s both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.bar-grow { transform-box: fill-box; transform-origin: bottom; animation: grow-y .6s var(--ease-out) both; }
+@keyframes grow-y { from { transform: scaleY(0); } to { transform: none; } }
+.hbar .fill { transform-origin: left; animation: grow-x .8s var(--ease-out) both; }
+.hbar:nth-child(2) .fill { animation-delay: .05s; } .hbar:nth-child(3) .fill { animation-delay: .1s; } .hbar:nth-child(n+4) .fill { animation-delay: .15s; }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: none; } }
+
+/* micro-interactions */
+.list .item, .card.link, .quick button, .filters button, .seg button { transition: transform .15s var(--ease-out), background .2s, color .2s; }
+.list .item:active, .quick button:active, .filters button:active { transform: scale(.98); }
+.list .item.sel .avatar { animation: check-pop .4s var(--spring); }
+.sheet-body .list .item { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

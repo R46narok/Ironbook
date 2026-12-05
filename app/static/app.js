@@ -133,6 +133,7 @@ function tickRest() {
     el.classList.remove('hidden');
   }
   $('.t', el).textContent = fmtSec(left);
+  el.classList.toggle('ending', left <= 5.5);
   $('.bar', el).style.width = `${Math.min(100, (left / rest.total) * 100)}%`;
 }
 setInterval(() => { tickRest(); updateTimers(); }, 1000);
@@ -252,6 +253,84 @@ const routes = [
   [/^#\/stats$/, viewStats, 'stats'],
 ];
 
+/* ------------------------------------------------------------------ motion */
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lastDepth = 1;
+let celebrate = false;
+
+function enterView(dir) {
+  view.classList.remove('enter-fwd', 'enter-back', 'entering');
+  void view.offsetWidth; // restart the animation
+  view.classList.add(`enter-${dir}`, 'entering');
+  clearTimeout(enterView._t);
+  enterView._t = setTimeout(() => view.classList.remove('entering'), 900);
+}
+
+function moveTabIndicator() {
+  const ind = $('#tabs .tab-ind');
+  const on = $('#tabs a.on');
+  if (!ind) return;
+  if (!on) { ind.style.opacity = '0'; return; }
+  ind.style.opacity = '1';
+  ind.style.width = `${on.offsetWidth}px`;
+  ind.style.transform = `translateX(${on.offsetLeft - 7}px)`;
+}
+window.addEventListener('resize', moveTabIndicator);
+
+function countUps(root) {
+  if (reduceMotion()) return;
+  $$('.hero-stats b, .stat-grid b', root).forEach((el) => {
+    if (el.dataset.counted) return;
+    el.dataset.counted = '1';
+    const txt = el.textContent;
+    const m = txt.match(/[\d,]*\.?\d+/);
+    if (!m) return;
+    const target = parseFloat(m[0].replace(/,/g, ''));
+    if (!target) return;
+    const decimals = (m[0].split('.')[1] || '').length;
+    const comma = m[0].includes(',');
+    const fmt = (v) => (comma ? Math.round(v).toLocaleString() : v.toFixed(decimals));
+    const t0 = performance.now(); const dur = 750;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.textContent = txt.replace(m[0], fmt(target * e));
+      if (k < 1) requestAnimationFrame(step); else el.textContent = txt;
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function confetti() {
+  if (reduceMotion()) return;
+  const c = document.createElement('canvas');
+  c.className = 'confetti';
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  document.body.appendChild(c);
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  const colors = ['#e3ff4f', '#9dff3d', '#3dffb4', '#ffffff', '#7c9bff', '#ffc94d'];
+  const parts = Array.from({ length: 140 }, () => ({
+    x: innerWidth / 2 + (Math.random() - 0.5) * 80, y: innerHeight * 0.35,
+    vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4,
+    w: 5 + Math.random() * 6, h: 8 + Math.random() * 8, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+    col: colors[(Math.random() * colors.length) | 0],
+  }));
+  const t0 = performance.now();
+  const frame = (now) => {
+    const t = (now - t0) / 1000;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of parts) {
+      p.vy += 0.42; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - t / 2.2); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+      ctx.fillStyle = p.col; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2))); ctx.restore();
+    }
+    if (t < 2.3) requestAnimationFrame(frame); else c.remove();
+  };
+  requestAnimationFrame(frame);
+}
+
 async function router() {
   const h = location.hash || '#/';
   for (const [re, fn, tab] of routes) {
@@ -259,10 +338,15 @@ async function router() {
     if (m) {
       $$('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
       $('#tabs').classList.toggle('hidden', tab === 'workout');
+      moveTabIndicator();
       renderActiveBar(tab);
       window.scrollTo(0, 0);
       view.oninput = null; view.onclick = null;
+      const depth = (h.match(/\//g) || []).length + (/^#\/(workout|start)$/.test(h) ? 1 : 0);
+      enterView(depth >= lastDepth ? 'fwd' : 'back');
+      lastDepth = depth;
       try { await fn(...m.slice(1)); } catch (e) { view.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+      countUps(view);
       return;
     }
   }
@@ -462,6 +546,13 @@ function onSetClick(e) {
       if (navigator.vibrate) navigator.vibrate(15);
     } else s.done = false;
     redrawEx();
+    if (s.done) {
+      $(`section[data-ei="${ei}"] tr[data-si="${si}"]`)?.classList.add('pop');
+      if (ex.sets.every((x) => x.done)) {
+        const card = $(`section[data-ei="${ei}"]`);
+        card?.classList.remove('all-done'); void card?.offsetWidth; card?.classList.add('all-done');
+      }
+    }
   } else if (act === 'exmenu') {
     openSheet(ex.name, `<div class="stack">
       <button class="btn block" data-m="up">Move up</button><button class="btn block" data-m="down">Move down</button>
@@ -505,6 +596,7 @@ async function finishWorkout() {
   try {
     const saved = isEdit ? await api(`/workouts/${draft.id}`, { method: 'PUT', body }) : await api('/workouts', { method: 'POST', body });
     draft = null; saveDraft(); stopRest();
+    celebrate = !isEdit;
     toast(isEdit ? 'Workout updated' : 'Workout saved 💪');
     go(`#/w/${saved.id}`);
   } catch (e) { toast(e.message, 4000); }
@@ -539,6 +631,11 @@ async function viewWorkoutDetail(id) {
       <button class="btn primary block" data-repeat>Repeat this workout</button>
       <div class="row"><button class="btn grow" data-edit>Edit</button><button class="btn grow" data-routine>Save as routine</button></div>
       <button class="btn danger block" data-del>Delete workout</button></div>`;
+  if (celebrate) {
+    celebrate = false;
+    const nPr = $$('.pr', view).length;
+    setTimeout(() => { confetti(); if (nPr) toast(`🏆 ${nPr} new personal record${nPr > 1 ? 's' : ''}!`, 3200); }, 250);
+  }
   $('[data-repeat]').onclick = () => startWorkout({ from: w });
   $('[data-edit]').onclick = () => editWorkout(w);
   $('[data-routine]').onclick = async () => {
@@ -588,8 +685,8 @@ function lineChart(points, { unit = 'kg', h = 170 } = {}) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Trend chart">
     ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${L - 4}" y="${sy(t) + 3}" text-anchor="end">${Math.round(t)}</text>`).join('')}
     <defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient><linearGradient id="la" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9dff3d" stop-opacity=".28"/><stop offset="1" stop-color="#9dff3d" stop-opacity="0"/></linearGradient></defs>
-    <path d="${path}L${sx(Math.max(...xs)).toFixed(1)},${H - B}L${sx(Math.min(...xs)).toFixed(1)},${H - B}Z" fill="url(#la)"/>
-    <path d="${path}" fill="none" stroke="url(#lg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${path}L${sx(Math.max(...xs)).toFixed(1)},${H - B}L${sx(Math.min(...xs)).toFixed(1)},${H - B}Z" fill="url(#la)" class="area"/>
+    <path class="draw" pathLength="1" d="${path}" fill="none" stroke="url(#lg)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
     ${points.map((p) => `<circle cx="${sx(+new Date(p.x))}" cy="${sy(p.y)}" r="3.5" fill="var(--bg)" stroke="#9dff3d" stroke-width="2"/>`).join('')}
     <text x="${L}" y="${H - 4}">${fmtDate(points[0].x, { day: 'numeric', month: 'short' })}</text>
     <text x="${W - R}" y="${H - 4}" text-anchor="end">${fmtDate(points.at(-1).x, { day: 'numeric', month: 'short' })}</text>
@@ -675,7 +772,7 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
   const bw = wk.length ? Math.min(40, 300 / wk.length - 6) : 0;
   const bars = wk.length ? `<svg viewBox="0 0 340 150" role="img" aria-label="Weekly volume"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3ff4f"/><stop offset="1" stop-color="#3dffb4"/></linearGradient></defs>${wk.map((w, i) => {
     const x = 30 + i * (300 / wk.length); const hgt = (w.volume_kg / maxV) * 110;
-    return `<rect x="${x}" y="${125 - hgt}" width="${bw}" height="${Math.max(hgt, 1)}" rx="6" fill="url(#bg)"><title>${w.week_start}: ${fmtKg(w.volume_kg)}, ${w.workouts} workouts</title></rect><text x="${x + bw / 2}" y="140" text-anchor="middle">${fmtDate(w.week_start, { day: 'numeric', month: 'numeric' })}</text>`;
+    return `<rect x="${x}" y="${125 - hgt}" width="${bw}" height="${Math.max(hgt, 1)}" rx="6" fill="url(#bg)" class="bar-grow" style="animation-delay:${i * 60}ms"><title>${w.week_start}: ${fmtKg(w.volume_kg)}, ${w.workouts} workouts</title></rect><text x="${x + bw / 2}" y="140" text-anchor="middle">${fmtDate(w.week_start, { day: 'numeric', month: 'numeric' })}</text>`;
   }).join('')}<text x="2" y="14">${fmtKg(maxV)}</text></svg>` : '<div class="empty small">No data in this range.</div>';
   view.innerHTML = `<div class="seg" data-seg>${[7, 30, 90, 365].map((d) => `<button class="${d === days ? 'on' : ''}" data-d="${d}">${d === 365 ? '1y' : `${d}d`}</button>`).join('')}</div>
     <div class="stat-grid" style="margin-top:12px">
@@ -686,7 +783,7 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
     <h2>Weekly volume</h2><div class="card chart">${bars}</div>
     <h2>Sets per muscle group</h2><div class="card">${Object.entries(s.sets_by_muscle_group).map(([m, n]) => `<div class="hbar"><span class="lab">${esc(m)}</span><div class="track"><div class="fill" style="width:${(n / maxMg) * 100}%"></div></div><span class="n">${n}</span></div>`).join('') || '<div class="empty small">No sets logged.</div>'}</div>
     <p class="small muted" style="margin-top:20px">${s.all_time_workouts} workouts logged all-time.</p>`;
-  $('[data-seg]').onclick = (e) => { const d = +e.target.dataset.d; if (d) { store.set('ironbook.statsDays', d); viewStats(d); } };
+  $('[data-seg]').onclick = (e) => { const d = +e.target.dataset.d; if (d) { store.set('ironbook.statsDays', d); viewStats(d).then(() => countUps(view)); } };
 }
 
 /* ------------------------------------------------------------------ boot */
@@ -715,3 +812,5 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
 router();
 tickRest();
+window.addEventListener('load', moveTabIndicator);
+document.fonts?.ready.then(moveTabIndicator);
