@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Garmin → Ironbook: readiness (sleep/HRV) + last 14 days of cardio, every 2 hours and once at login/load.
+     Replaces com.ironbook.garmin-readiness and com.ironbook.garmin-cardio (fixed clock times did not fire reliably). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ironbook.garmin-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/stanimirkolev/IdeaProjects/ironbook/scripts/garmin_sync.py</string>
+  </array>
+  <key>StartInterval</key><integer>7200</integer>
+  <key>RunAtLoad</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/podman/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>StandardOutPath</key><string>/Users/stanimirkolev/Library/Logs/ironbook-garmin-sync.log</string>
+  <key>StandardErrorPath</key><string>/Users/stanimirkolev/Library/Logs/ironbook-garmin-sync.log</string>
+</dict>
+</plist>

@@ -53,5 +53,6 @@ standalone plate calculator.
 - **Hybrid load:** lifting and Garmin cardio on one session-RPE scale (minutes × effort), weekly stacked bars, and the
   acute:chronic ratio (last 7 days vs the usual week of the 4 before) with a warning above 1.3 / 1.5.
   MCP: `hybrid_load`, `log_cardio`, `list_cardio`.
-- Garmin cardio sync: `python3 scripts/garmin_cardio.py [days]` (default 14; 200 to backfill). Schedule it with
-  `scripts/com.ironbook.garmin-cardio.plist` (copy to ~/Library/LaunchAgents and `launchctl load` it).
+- Garmin cardio sync: `python3 scripts/garmin_cardio.py [days]` (default 14; 200 to backfill).
+- Scheduled sync: `scripts/garmin_sync.py` runs readiness + cardio; `scripts/com.ironbook.garmin-sync.plist` runs it
+  every 2 hours (interval, not clock times, so it can't silently miss a day). Log: ~/Library/Logs/ironbook-garmin-sync.log.
