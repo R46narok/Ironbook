@@ -439,14 +439,15 @@ const routes = [
   [/^#\/workout$/, viewWorkout, 'workout'],
   [/^#\/start$/, () => (draft ? go('#/workout') : startWorkout()), 'workout'],
   [/^#\/w\/(\d+)$/, viewWorkoutDetail, 'home'],
-  [/^#\/exercises$/, viewExercises, 'exercises'],
-  [/^#\/exercises\/(\d+)$/, viewExercise, 'exercises'],
-  [/^#\/routines$/, viewRoutines, 'routines'],
-  [/^#\/routines\/(new|\d+)$/, viewRoutineEdit, 'routines'],
+  [/^#\/exercises$/, viewExercises, 'more'],
+  [/^#\/exercises\/(\d+)$/, viewExercise, 'more'],
+  [/^#\/routines$/, viewRoutines, 'more'],
+  [/^#\/routines\/(new|\d+)$/, viewRoutineEdit, 'more'],
   [/^#\/stats$/, viewStats, 'stats'],
   [/^#\/plan$/, viewPlan, 'plan'],
   [/^#\/plan\/new$/, viewPlanNew, 'plan'],
-  [/^#\/settings$/, viewSettings, 'settings'],
+  [/^#\/settings$/, viewSettings, 'more'],
+  [/^#\/more$/, viewMore, 'more'],
   [/^#\/friends$/, () => viewFriends('feed'), 'friends'],
   [/^#\/friends\/(board|people)$/, viewFriends, 'friends'],
   [/^#\/friends\/u\/(\d+)$/, viewFriendProfile, 'friends'],
@@ -909,7 +910,7 @@ async function viewWorkoutDetail(id) {
 
 /* ---- exercises */
 async function viewExercises() {
-  setTop('Exercises', { right: '<button class="btn ghost sm" data-new>New</button>' });
+  setTop('Exercises', { back: '#/more', right: '<button class="btn ghost sm" data-new>New</button>' });
   const all = await getExercises(true);
   const groups = [...new Set(all.map((e) => e.muscle_group))].sort();
   let mg = '';
@@ -973,7 +974,7 @@ async function viewExercise(id) {
 
 /* ---- routines */
 async function viewRoutines() {
-  setTop('Routines', { right: '<a class="btn ghost sm" href="#/routines/new">New</a>' });
+  setTop('Routines', { back: '#/more', right: '<a class="btn ghost sm" href="#/routines/new">New</a>' });
   const rs = await api('/routines');
   view.innerHTML = rs.length ? rs.map((r) => `<div class="card"><div class="row"><div class="grow"><h3>${esc(r.name)}</h3><div class="small muted">${r.exercises.length} exercise${r.exercises.length === 1 ? '' : 's'} · ${r.exercises.reduce((a, e) => a + e.target_sets, 0)} sets</div></div>
       <a class="btn sm" href="#/routines/${r.id}">Edit</a><button class="btn primary sm" data-start="${r.id}">Start</button></div>
@@ -1474,6 +1475,18 @@ function goalChips(goal) {
 }
 
 /* ------------------------------------------------------------------ settings view */
+
+/* "More" tab: the less-used screens, so the tab bar keeps five roomy tabs. */
+function viewMore() {
+  setTop('More');
+  const row = (href, icon, label, sub) => `<a class="item more-item" href="${href}"><span class="more-ic">${icon}</span><div class="grow"><div class="lbl">${label}</div><div class="sub">${sub}</div></div><span class="muted">›</span></a>`;
+  view.innerHTML = `<div class="list set-list">
+    ${row('#/routines', '<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>', 'Routines', 'Saved workout templates')}
+    ${row('#/exercises', '<svg viewBox="0 0 24 24"><path d="M2 12h3M19 12h3M5 8v8M19 8v8M8 6v12M16 6v12M8 12h8"/></svg>', 'Exercises', 'Library, history and records')}
+    ${row('#/settings', '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>', 'Settings', 'Account, theme, workout and plates')}
+  </div>`;
+}
+
 /* Account (only when the server has accounts turned on). */
 async function renderAccount() {
   const box = $('[data-account]');
@@ -1526,7 +1539,7 @@ async function renderAccount() {
 }
 
 function viewSettings() {
-  setTop('Settings');
+  setTop('Settings', { back: '#/more' });
   const sw = (key, on, disabled = false) => `<button class="switch" role="switch" aria-checked="${!!on}" data-sw="${key}"${disabled ? ' disabled' : ''}></button>`;
   const item = (label, sub, control) => `<div class="item"><div class="grow"><div class="lbl">${label}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${control}</div>`;
   const themes = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
@@ -1780,8 +1793,8 @@ async function initFriendsTab() {
   try {
     const me = await api('/me');
     const tab = $('#tabs [data-tab="friends"]');
-    if (!tab || !me.accounts) return;
-    tab.classList.remove('hidden');
+    if (!tab || me.accounts) return;
+    tab.classList.add('hidden'); // single-user install: no Friends
     moveTabIndicator();
   } catch { /* offline */ }
 }

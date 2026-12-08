@@ -534,10 +534,13 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .set-list select.field { width: auto; min-width: 110px; padding-top: 8px; padding-bottom: 8px; text-transform: none; }
 .about { text-align: center; color: var(--muted); font-size: 12.5px; margin: 26px 0 6px; }
 .about code { font-size: 12px; background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
-/* six tabs since Settings joined: tighter labels */
-.tabs { width: min(calc(100% - 20px), 480px); gap: 2px; }
-.tabs a { font-size: 10px; letter-spacing: 0; min-width: 0; }
+/* five tabs (Routines, Exercises and Settings live under More) */
+.tabs { width: min(calc(100% - 28px), 420px); gap: 4px; }
+.tabs a { font-size: 10.5px; min-width: 0; }
 .tabs a span { white-space: nowrap; }
+.more-item { color: var(--text); }
+.more-ic { width: 36px; height: 36px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; flex: none; }
+.more-ic svg { width: 19px; height: 19px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ================================================================ readiness + suggestions */
 .ready { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 14px 16px; border-radius: var(--radius);
