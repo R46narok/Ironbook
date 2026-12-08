@@ -15,6 +15,7 @@ from . import load as ld
 from . import plans as pl
 from . import progress as prog
 from . import service as svc
+from . import social
 from .db import init_db
 from .mcp_server import mcp
 
@@ -48,7 +49,8 @@ def me(request: Request):
     user = getattr(request.state, "user", None)
     if not user:
         return {"accounts": False, "username": None}
-    return {"accounts": True, "username": user["username"], "has_api_token": auth.has_api_token(user["id"])}
+    return {"accounts": True, "id": user["id"], "username": user["username"], "has_api_token": auth.has_api_token(user["id"]),
+            "friend_requests": len(social.friends(user["id"])["incoming"])}
 
 
 @app.post("/api/me/password")
@@ -89,6 +91,67 @@ async def _nf(_req: Request, exc: svc.NotFound):
 @app.exception_handler(svc.Invalid)
 async def _inv(_req: Request, exc: svc.Invalid):
     return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+def _me(request: Request) -> dict:
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(404, "friends need accounts")
+    return user
+
+
+@app.get("/api/social/friends")
+def social_friends(request: Request):
+    return social.friends(_me(request)["id"])
+
+
+@app.post("/api/social/friends")
+def social_request(request: Request, body: dict):
+    return social.request(_me(request)["id"], body.get("username", ""))
+
+
+@app.post("/api/social/friends/{uid}/accept")
+def social_accept(request: Request, uid: int):
+    return social.accept(_me(request)["id"], uid)
+
+
+@app.delete("/api/social/friends/{uid}")
+def social_remove(request: Request, uid: int):
+    return social.remove(_me(request)["id"], uid)
+
+
+@app.get("/api/social/feed")
+def social_feed(request: Request, days: int = 21, user: int | None = None):
+    return social.feed(_me(request), days, user)
+
+
+@app.get("/api/social/leaderboard")
+def social_leaderboard(request: Request):
+    return social.leaderboard(_me(request))
+
+
+@app.get("/api/social/profile/{uid}")
+def social_profile(request: Request, uid: int):
+    return social.profile(_me(request), uid)
+
+
+@app.post("/api/social/react")
+def social_react(request: Request, body: dict):
+    social.react(_me(request)["id"], int(body.get("owner") or 0), body.get("kind", ""), int(body.get("item") or 0),
+                 body.get("emoji"))
+    return {"ok": True}
+
+
+@app.post("/api/social/comments", status_code=201)
+def social_comment(request: Request, body: dict):
+    social.comment(_me(request)["id"], int(body.get("owner") or 0), body.get("kind", ""), int(body.get("item") or 0),
+                   body.get("text", ""))
+    return {"ok": True}
+
+
+@app.delete("/api/social/comments/{cid}", status_code=204)
+def social_uncomment(request: Request, cid: int):
+    social.delete_comment(_me(request)["id"], cid)
 
 
 @app.get("/api/health")

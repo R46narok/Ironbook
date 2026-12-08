@@ -447,6 +447,9 @@ const routes = [
   [/^#\/plan$/, viewPlan, 'plan'],
   [/^#\/plan\/new$/, viewPlanNew, 'plan'],
   [/^#\/settings$/, viewSettings, 'settings'],
+  [/^#\/friends$/, () => viewFriends('feed'), 'friends'],
+  [/^#\/friends\/(board|people)$/, viewFriends, 'friends'],
+  [/^#\/friends\/u\/(\d+)$/, viewFriendProfile, 'friends'],
 ];
 
 /* ------------------------------------------------------------------ motion */
@@ -572,6 +575,7 @@ window.addEventListener('hashchange', () => router());
 const ICON = {
   bolt: '<svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>',
   chart: '<svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg>',
 };
 const emptyState = (icon, text) => `<div class="empty"><div class="empty-art">${ICON[icon]}</div>${text}</div>`;
@@ -1634,9 +1638,182 @@ function renderInstall() {
   $('[data-x]', slot).onclick = () => { store.set('ironbook.installDismissed', true); renderInstall(); };
 }
 
+
+/* ------------------------------------------------------------------ friends (accounts mode) */
+const REACTS = ['💪', '🔥', '👏', '🤯'];
+const ago = (iso) => {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  if (s < 7 * 86400) return `${Math.round(s / 86400)}d ago`;
+  return fmtDate(iso, { day: 'numeric', month: 'short' });
+};
+const hue = (name) => [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+const userAvatar = (u, size = 40) => `<span class="avatar so-av" style="--h:${hue(u.username)};width:${size}px;height:${size}px">${esc(u.username.slice(0, 2).toUpperCase())}</span>`;
+const friendsSeg = (on, reqs = 0) => `<div class="seg so-seg">${[['feed', 'Feed', '#/friends'], ['board', 'Leaderboard', '#/friends/board'], ['people', `Friends${reqs ? ` <span class="so-dot">${reqs}</span>` : ''}`, '#/friends/people']]
+  .map(([k, l, h]) => `<button class="${k === on ? 'on' : ''}" data-go="${h}">${l}</button>`).join('')}</div>`;
+
+function feedCard(it) {
+  const me = it.user;
+  const head = `<div class="row so-head"><a href="#/friends/u/${me.id}">${userAvatar(me, 38)}</a><div class="grow"><a class="so-name" href="#/friends/u/${me.id}">${esc(me.username)}</a><div class="small muted">${ago(it.at)}</div></div>${it.prs?.length ? `<span class="so-pr">🏆 ${it.prs.length} PR${it.prs.length > 1 ? 's' : ''}</span>` : ''}</div>`;
+  let body;
+  if (it.kind === 'w') {
+    body = `<h3 class="so-title">${esc(it.name)}</h3>
+      <div class="so-stats"><div><b>${fmtDur(it.duration_min)}</b><span>time</span></div><div><b>${fmtKg(it.volume_kg)}</b><span>volume</span></div><div><b>${it.sets}</b><span>sets</span></div></div>
+      ${it.best_sets.length ? `<ul class="so-best">${it.best_sets.map((b) => `<li><span class="grow">${esc(b.name)}${it.prs.includes(b.name) ? ' <span class="so-pr sm">PR</span>' : ''}</span><b>${b.weight_kg ? `${fmtNum(b.weight_kg)} kg × ${b.reps ?? '–'}` : b.reps ? `${b.reps} reps` : b.duration_s ? fmtSec(b.duration_s) : ''}</b></li>`).join('')}</ul>` : ''}
+      ${it.exercises.length > it.best_sets.length ? `<div class="small muted" style="margin-top:6px">+ ${it.exercises.length - it.best_sets.length} more exercise${it.exercises.length - it.best_sets.length > 1 ? 's' : ''}</div>` : ''}`;
+  } else {
+    const pace = it.distance_km && it.duration_min ? fmtSec((it.duration_min * 60) / it.distance_km) : null;
+    body = `<h3 class="so-title">${it.sport === 'running' ? '🏃' : it.sport === 'cycling' ? '🚴' : it.sport === 'swimming' ? '🏊' : '❤️'} ${esc(it.name)}</h3>
+      <div class="so-stats"><div><b>${it.distance_km ?? '–'}${it.distance_km ? ' km' : ''}</b><span>distance</span></div><div><b>${fmtDur(it.duration_min)}</b><span>time</span></div><div><b>${pace ? `${pace}/km` : it.avg_hr ? Math.round(it.avg_hr) : '–'}</b><span>${pace ? 'pace' : 'avg HR'}</span></div></div>`;
+  }
+  if (it.notes) body += `<p class="so-note">${esc(it.notes)}</p>`;
+  const counts = Object.fromEntries(it.reactions.map((r) => [r.emoji, r.count]));
+  const key = `data-owner="${me.id}" data-kind="${it.kind}" data-item="${it.id}"`;
+  const reacts = `<div class="so-reacts" ${key}>${REACTS.map((e) => `<button class="${it.my_reaction === e ? 'on' : ''}" data-react="${e}">${e}${counts[e] ? ` <span>${counts[e]}</span>` : ''}</button>`).join('')}
+    <button class="so-cbtn" data-ctoggle>💬${it.comments.length ? ` <span>${it.comments.length}</span>` : ''}</button></div>
+    ${it.reacted_by.length ? `<div class="small muted so-by">${esc(it.reacted_by.slice(0, 3).join(', '))}${it.reacted_by.length > 3 ? ` +${it.reacted_by.length - 3}` : ''} reacted</div>` : ''}`;
+  const comments = `<div class="so-comments${it.comments.length ? '' : ' hidden'}" ${key}>${it.comments.map((c) => `<div class="so-c"><b>${esc(c.username)}</b> ${esc(c.text)}${c.mine || me.id === meUser.id ? ` <button class="so-x" data-cdel="${c.id}" aria-label="Delete">×</button>` : ''}</div>`).join('')}
+    <form class="so-cform" data-cform><input class="field" maxlength="500" placeholder="Say something nice…" enterkeyhint="send"><button class="btn sm">Send</button></form></div>`;
+  return `<div class="card so-card">${head}${body}${reacts}${comments}</div>`;
+}
+
+let meUser = { id: 0 };
+async function socialClick(e, refresh) {
+  const go2 = e.target.closest('[data-go]');
+  if (go2) { go(go2.dataset.go); return true; }
+  const r = e.target.closest('[data-react]');
+  if (r) {
+    const box = r.closest('[data-owner]');
+    const on = r.classList.contains('on');
+    await api('/social/react', { method: 'POST', body: { owner: +box.dataset.owner, kind: box.dataset.kind, item: +box.dataset.item, emoji: on ? null : r.dataset.react } });
+    if (!on) buzz?.(15);
+    refresh(); return true;
+  }
+  const t = e.target.closest('[data-ctoggle]');
+  if (t) { const c = t.closest('.so-card').querySelector('.so-comments'); c.classList.toggle('hidden'); if (!c.classList.contains('hidden')) c.querySelector('input').focus(); return true; }
+  const d = e.target.closest('[data-cdel]');
+  if (d) { await api(`/social/comments/${d.dataset.cdel}`, { method: 'DELETE' }); refresh(); return true; }
+  return false;
+}
+function bindCommentForms(refresh) {
+  $$('[data-cform]').forEach((f) => {
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = $('input', f); const text = input.value.trim(); if (!text) return;
+      const box = f.closest('[data-owner]');
+      input.disabled = true;
+      try { await api('/social/comments', { method: 'POST', body: { owner: +box.dataset.owner, kind: box.dataset.kind, item: +box.dataset.item, text } }); refresh(); }
+      catch (err) { toast(err.message); input.disabled = false; }
+    };
+  });
+}
+
+async function viewFriends(tab) {
+  const me = await api('/me');
+  if (!me.accounts) { setTop('Friends'); view.innerHTML = emptyState('people', 'Friends need accounts, which this server has turned off.'); return; }
+  meUser = { id: me.id, username: me.username };
+  setTop('Friends', { right: `<a class="btn ghost sm" href="#/friends/u/${me.id}">You</a>` });
+  const refresh = () => { apiCache.clear(); router({ quiet: true }); };
+  if (tab === 'feed') {
+    const items = await api('/social/feed');
+    const friends = await api('/social/friends');
+    const lonely = !friends.friends.length;
+    view.innerHTML = friendsSeg('feed', me.friend_requests) + (lonely ? `<div class="card so-invite"><h3>Train together</h3><p class="small muted">Add friends by username to see their workouts, PRs and plans, cheer them on, and race them on the weekly leaderboard.</p><a class="btn primary block" href="#/friends/people">Add friends</a></div>` : '')
+      + (items.length ? items.map(feedCard).join('') : emptyState('people', 'Nothing in the last 3 weeks yet.'));
+  } else if (tab === 'board') {
+    const lb = await api('/social/leaderboard');
+    const medal = (i) => ['🥇', '🥈', '🥉'][i] || `<span class="so-rank">${i + 1}</span>`;
+    const unit = { sessions: '', volume_kg: ' kg', cardio_km: ' km', streak: ' wk' };
+    view.innerHTML = friendsSeg('board', me.friend_requests) + `<p class="small muted so-sub">Week of ${fmtDay(lb.week_start, { day: 'numeric', month: 'short' })} · resets Monday</p>`
+      + Object.entries(lb.boards).map(([k, b]) => {
+        const max = Math.max(1, ...b.rows.map((r) => r.value));
+        return `<div class="card so-board"><h3>${esc(b.label)}</h3>${b.rows.map((r, i) => `<a class="so-lrow${r.me ? ' me' : ''}" href="#/friends/u/${r.id}"><span class="so-medal">${r.value ? medal(i) : '·'}</span>${userAvatar(r, 30)}<div class="grow"><div class="so-lname">${esc(r.username)}${r.me ? ' <span class="muted small">you</span>' : ''}</div><div class="so-lbar"><i style="width:${(100 * r.value) / max}%"></i></div></div><b>${k === 'volume_kg' ? fmtKg(r.value) : `${fmtNum(r.value)}${unit[k]}`}</b></a>`).join('')}</div>`;
+      }).join('');
+  } else {
+    const f = await api('/social/friends');
+    const row = (u, actions) => `<div class="item"><a href="#/friends/u/${u.id}" style="display:contents">${userAvatar(u, 36)}</a><div class="grow"><div class="lbl">${esc(u.username)}</div></div>${actions}</div>`;
+    view.innerHTML = friendsSeg('people', me.friend_requests) + `
+      <form class="row so-add" data-addf><input class="field grow" placeholder="Friend's username" autocapitalize="none" autocorrect="off"><button class="btn primary">Add</button></form>
+      <p class="small muted so-sub">Your username is <b>${esc(me.username)}</b>. Friends see each other's workouts, cardio, PRs and plan.</p>
+      ${f.incoming.length ? `<h2>Requests</h2><div class="list">${f.incoming.map((u) => row(u, `<button class="btn primary sm" data-acc="${u.id}">Accept</button><button class="btn ghost sm" data-rm="${u.id}">✕</button>`)).join('')}</div>` : ''}
+      <h2>Friends</h2>${f.friends.length ? `<div class="list">${f.friends.map((u) => row(u, `<button class="btn ghost sm" data-rm="${u.id}" data-confirm="Remove ${esc(u.username)} as a friend?">Remove</button>`)).join('')}</div>` : emptyState('people', 'No friends yet. Add someone by username.')}
+      ${f.outgoing.length ? `<h2>Sent</h2><div class="list">${f.outgoing.map((u) => row(u, `<span class="small muted">pending</span><button class="btn ghost sm" data-rm="${u.id}">Cancel</button>`)).join('')}</div>` : ''}`;
+    $('[data-addf]').onsubmit = async (e) => {
+      e.preventDefault(); const input = $('input', e.target); const name = input.value.trim(); if (!name) return;
+      try { const r = await api('/social/friends', { method: 'POST', body: { username: name } }); toast(r.friends.some((x) => x.username.toLowerCase() === name.toLowerCase()) ? `You and ${name} are now friends` : `Request sent to ${name}`); refresh(); }
+      catch (err) { toast(err.message); }
+    };
+  }
+  view.onclick = async (e) => {
+    if (await socialClick(e, refresh)) return;
+    const a = e.target.closest('[data-acc]');
+    if (a) { await api(`/social/friends/${a.dataset.acc}/accept`, { method: 'POST' }); toast('Friend added'); refresh(); return; }
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { if (rm.dataset.confirm && !confirm(rm.dataset.confirm)) return; await api(`/social/friends/${rm.dataset.rm}`, { method: 'DELETE' }); refresh(); }
+  };
+  bindCommentForms(refresh);
+}
+
+async function viewFriendProfile(id) {
+  const [p, items] = await Promise.all([api(`/social/profile/${id}`), api(`/social/feed?days=60&user=${id}`)]);
+  meUser = (await api('/me')); meUser = { id: meUser.id, username: meUser.username };
+  setTop(p.me ? 'You' : p.user.username, { back: '#/friends' });
+  const refresh = () => { apiCache.clear(); router({ quiet: true }); };
+  const w = p.week; const st = p.streak;
+  // 12-week activity grid, Monday-first columns
+  const days = new Set(p.calendar);
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 7 * 11);
+  let grid = '';
+  for (let wk = 0; wk < 12; wk++) {
+    grid += '<div class="so-gcol">';
+    for (let d = 0; d < 7; d++) {
+      const dt = new Date(monday); dt.setDate(monday.getDate() + wk * 7 + d);
+      const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      grid += `<i class="${days.has(iso) ? 'on' : ''}${dt > today ? ' fut' : ''}"></i>`;
+    }
+    grid += '</div>';
+  }
+  const plan = p.plan;
+  view.innerHTML = `
+    <div class="card so-hero">${userAvatar(p.user, 64)}<div class="grow"><h3>${esc(p.user.username)}</h3><div class="small muted">${p.all_time_workouts} workout${p.all_time_workouts === 1 ? '' : 's'} logged</div></div>
+      <div class="so-streak"><b>🔥 ${st.weeks}</b><span>week streak</span></div></div>
+    <h2>This week</h2>
+    <div class="stat-grid"><div class="card"><b>${w.workouts}</b><span class="small muted">workouts</span></div><div class="card"><b>${fmtKg(w.volume_kg)}</b><span class="small muted">volume</span></div>
+      <div class="card"><b>${w.cardio_km} km</b><span class="small muted">cardio · ${w.cardio_min} min</span></div><div class="card"><b>${st.days_last_30}</b><span class="small muted">active days (30d)</span></div></div>
+    <h2>Last 12 weeks</h2><div class="card so-grid">${grid}</div>
+    ${plan ? `<h2>Current plan</h2><div class="card so-plan"><h3>${esc(plan.name)}</h3>${plan.goal ? `<div class="small muted" style="margin-top:4px">🎯 ${esc(plan.goal)}</div>` : ''}
+      <div class="so-stats"><div><b>${plan.current_week ? `${plan.current_week}/${plan.weeks}` : `${plan.weeks}`}</b><span>week</span></div><div><b>${plan.done}/${plan.sessions}</b><span>sessions</span></div><div><b>${plan.adherence_pct ?? '–'}${plan.adherence_pct != null ? '%' : ''}</b><span>on track</span></div></div>
+      ${plan.today ? `<div class="small" style="margin-top:8px">Today: <b>${esc(plan.today)}</b></div>` : plan.next ? `<div class="small" style="margin-top:8px">Next: <b>${esc(plan.next)}</b> · ${fmtDay(plan.next_date)}</div>` : ''}</div>` : ''}
+    ${p.top_lifts.length ? `<h2>Best lifts</h2><div class="card"><ul class="so-best">${p.top_lifts.map((l) => `<li><span class="grow">${esc(l.exercise)}<span class="small muted"> · ${fmtNum(l.weight_kg)} × ${l.reps}</span></span><b>${fmtNum(l.e1rm_kg)} kg</b></li>`).join('')}</ul><div class="small muted" style="margin-top:6px">Estimated 1-rep max</div></div>` : ''}
+    ${p.head_to_head?.length ? `<h2>You vs ${esc(p.user.username)}</h2><div class="card">${p.head_to_head.map((h) => { const m = Math.max(h.me, h.them); return `<div class="so-h2h"><div class="row"><span class="grow small">${esc(h.exercise)}</span><span class="small ${h.me >= h.them ? 'so-win' : 'muted'}">${fmtNum(h.me)}</span><span class="small muted"> vs </span><span class="small ${h.them > h.me ? 'so-win' : 'muted'}">${fmtNum(h.them)}</span></div><div class="so-hbar"><span><i class="me" style="width:${(100 * h.me) / m}%"></i></span><span><i class="them" style="width:${(100 * h.them) / m}%"></i></span></div></div>`; }).join('')}<div class="small muted" style="margin-top:6px">Estimated 1RM, kg · you on the left</div></div>` : ''}
+    <h2>Recent</h2>${items.length ? items.map(feedCard).join('') : emptyState('people', 'No activity in the last 60 days.')}
+    ${p.me ? '' : `<button class="btn ghost danger block" style="margin-top:16px" data-unfriend>Remove friend</button>`}`;
+  view.onclick = async (e) => {
+    if (await socialClick(e, refresh)) return;
+    if (e.target.closest('[data-unfriend]') && confirm(`Remove ${p.user.username} as a friend?`)) { await api(`/social/friends/${id}`, { method: 'DELETE' }); go('#/friends/people'); }
+  };
+  bindCommentForms(refresh);
+}
+
+/* Show the Friends tab only when the server has accounts; badge it with pending requests. */
+async function initFriendsTab() {
+  try {
+    const me = await api('/me');
+    const tab = $('#tabs [data-tab="friends"]');
+    if (!tab || !me.accounts) return;
+    tab.classList.remove('hidden');
+    tab.querySelector('.so-badge')?.remove();
+    if (me.friend_requests) tab.insertAdjacentHTML('beforeend', `<b class="so-badge">${me.friend_requests}</b>`);
+    moveTabIndicator();
+  } catch { /* offline */ }
+}
+
 /* iOS Safari ignores user-scalable=no: block pinch zoom explicitly. */
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+initFriendsTab();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 window.addEventListener('offline', () => toast('Offline: showing saved data. New workouts are kept on this device until you finish online.', 4000));
 router().then(() => {

@@ -74,3 +74,7 @@ Since 2026-12-08 the live copy runs on a $5/mo Lightsail nano instance (`ironboo
 - Update: `./deploy-aws.sh` (SSH key `~/.ssh/ironbook-lightsail.pem`).
 - Garmin sync on the Air reads `IRONBOOK_URL` / `IRONBOOK_TOKEN` from `~/.config/ironbook/sync.env`.
 - MCP: `claude mcp add --transport http ironbook https://<server-ip-with-dashes>.sslip.io/mcp --header "Authorization: Bearer <API token>"`
+- Friends (accounts mode): Friends tab with a feed of your and your friends' workouts and cardio (PR badges,
+  reactions, comments), a weekly leaderboard (sessions, volume, cardio km, streak) and profiles (streak, 12-week
+  activity grid, current plan and goal, best lifts, head-to-head lifts). Friend requests by username; only accepted
+  friends can read each other's data. Friendships/reactions/comments live in users.db (app/social.py).
