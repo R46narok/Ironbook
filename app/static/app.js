@@ -1650,7 +1650,7 @@ const ago = (iso) => {
 };
 const hue = (name) => [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 const userAvatar = (u, size = 40) => `<span class="avatar so-av" style="--h:${hue(u.username)};width:${size}px;height:${size}px">${esc(u.username.slice(0, 2).toUpperCase())}</span>`;
-const friendsSeg = (on, reqs = 0) => `<div class="seg so-seg">${[['feed', 'Feed', '#/friends'], ['board', 'Leaderboard', '#/friends/board'], ['people', `Friends${reqs ? ` <span class="so-dot">${reqs}</span>` : ''}`, '#/friends/people']]
+const friendsSeg = (on, reqs = 0) => `<div class="seg so-seg">${[['feed', 'Feed', '#/friends'], ['board', 'Leaderboard', '#/friends/board'], ['people', 'People', '#/friends/people']]
   .map(([k, l, h]) => `<button class="${k === on ? 'on' : ''}" data-go="${h}">${l}</button>`).join('')}</div>`;
 
 function feedCard(it) {
@@ -1717,41 +1717,23 @@ async function viewFriends(tab) {
   const refresh = () => { apiCache.clear(); router({ quiet: true }); };
   if (tab === 'feed') {
     const items = await api('/social/feed');
-    const friends = await api('/social/friends');
-    const lonely = !friends.friends.length;
-    view.innerHTML = friendsSeg('feed', me.friend_requests) + (lonely ? `<div class="card so-invite"><h3>Train together</h3><p class="small muted">Add friends by username to see their workouts, PRs and plans, cheer them on, and race them on the weekly leaderboard.</p><a class="btn primary block" href="#/friends/people">Add friends</a></div>` : '')
+    view.innerHTML = friendsSeg('feed')
       + (items.length ? items.map(feedCard).join('') : emptyState('people', 'Nothing in the last 3 weeks yet.'));
   } else if (tab === 'board') {
     const lb = await api('/social/leaderboard');
     const medal = (i) => ['🥇', '🥈', '🥉'][i] || `<span class="so-rank">${i + 1}</span>`;
     const unit = { sessions: '', volume_kg: ' kg', cardio_km: ' km', streak: ' wk' };
-    view.innerHTML = friendsSeg('board', me.friend_requests) + `<p class="small muted so-sub">Week of ${fmtDay(lb.week_start, { day: 'numeric', month: 'short' })} · resets Monday</p>`
+    view.innerHTML = friendsSeg('board') + `<p class="small muted so-sub">Week of ${fmtDay(lb.week_start, { day: 'numeric', month: 'short' })} · resets Monday</p>`
       + Object.entries(lb.boards).map(([k, b]) => {
         const max = Math.max(1, ...b.rows.map((r) => r.value));
         return `<div class="card so-board"><h3>${esc(b.label)}</h3>${b.rows.map((r, i) => `<a class="so-lrow${r.me ? ' me' : ''}" href="#/friends/u/${r.id}"><span class="so-medal">${r.value ? medal(i) : '·'}</span>${userAvatar(r, 30)}<div class="grow"><div class="so-lname">${esc(r.username)}${r.me ? ' <span class="muted small">you</span>' : ''}</div><div class="so-lbar"><i style="width:${(100 * r.value) / max}%"></i></div></div><b>${k === 'volume_kg' ? fmtKg(r.value) : `${fmtNum(r.value)}${unit[k]}`}</b></a>`).join('')}</div>`;
       }).join('');
   } else {
     const f = await api('/social/friends');
-    const row = (u, actions) => `<div class="item"><a href="#/friends/u/${u.id}" style="display:contents">${userAvatar(u, 36)}</a><div class="grow"><div class="lbl">${esc(u.username)}</div></div>${actions}</div>`;
-    view.innerHTML = friendsSeg('people', me.friend_requests) + `
-      <form class="row so-add" data-addf><input class="field grow" placeholder="Friend's username" autocapitalize="none" autocorrect="off"><button class="btn primary">Add</button></form>
-      <p class="small muted so-sub">Your username is <b>${esc(me.username)}</b>. Friends see each other's workouts, cardio, PRs and plan.</p>
-      ${f.incoming.length ? `<h2>Requests</h2><div class="list">${f.incoming.map((u) => row(u, `<button class="btn primary sm" data-acc="${u.id}">Accept</button><button class="btn ghost sm" data-rm="${u.id}">✕</button>`)).join('')}</div>` : ''}
-      <h2>Friends</h2>${f.friends.length ? `<div class="list">${f.friends.map((u) => row(u, `<button class="btn ghost sm" data-rm="${u.id}" data-confirm="Remove ${esc(u.username)} as a friend?">Remove</button>`)).join('')}</div>` : emptyState('people', 'No friends yet. Add someone by username.')}
-      ${f.outgoing.length ? `<h2>Sent</h2><div class="list">${f.outgoing.map((u) => row(u, `<span class="small muted">pending</span><button class="btn ghost sm" data-rm="${u.id}">Cancel</button>`)).join('')}</div>` : ''}`;
-    $('[data-addf]').onsubmit = async (e) => {
-      e.preventDefault(); const input = $('input', e.target); const name = input.value.trim(); if (!name) return;
-      try { const r = await api('/social/friends', { method: 'POST', body: { username: name } }); toast(r.friends.some((x) => x.username.toLowerCase() === name.toLowerCase()) ? `You and ${name} are now friends` : `Request sent to ${name}`); refresh(); }
-      catch (err) { toast(err.message); }
-    };
+    view.innerHTML = friendsSeg('people') + `<p class="small muted so-sub">Everyone on Ironbook is your friend. Tap someone to see their profile.</p>
+      ${f.friends.length ? `<div class="list">${f.friends.map((u) => `<a class="item" href="#/friends/u/${u.id}">${userAvatar(u, 36)}<div class="grow"><div class="lbl">${esc(u.username)}</div><div class="sub">joined ${fmtDate(u.since, { day: 'numeric', month: 'short', year: 'numeric' })}</div></div><span class="muted">›</span></a>`).join('')}</div>` : emptyState('people', 'Nobody else is here yet. Share the link so friends can create an account.')}`;
   }
-  view.onclick = async (e) => {
-    if (await socialClick(e, refresh)) return;
-    const a = e.target.closest('[data-acc]');
-    if (a) { await api(`/social/friends/${a.dataset.acc}/accept`, { method: 'POST' }); toast('Friend added'); refresh(); return; }
-    const rm = e.target.closest('[data-rm]');
-    if (rm) { if (rm.dataset.confirm && !confirm(rm.dataset.confirm)) return; await api(`/social/friends/${rm.dataset.rm}`, { method: 'DELETE' }); refresh(); }
-  };
+  view.onclick = (e) => socialClick(e, refresh);
   bindCommentForms(refresh);
 }
 
@@ -1788,24 +1770,18 @@ async function viewFriendProfile(id) {
       ${plan.today ? `<div class="small" style="margin-top:8px">Today: <b>${esc(plan.today)}</b></div>` : plan.next ? `<div class="small" style="margin-top:8px">Next: <b>${esc(plan.next)}</b> · ${fmtDay(plan.next_date)}</div>` : ''}</div>` : ''}
     ${p.top_lifts.length ? `<h2>Best lifts</h2><div class="card"><ul class="so-best">${p.top_lifts.map((l) => `<li><span class="grow">${esc(l.exercise)}<span class="small muted"> · ${fmtNum(l.weight_kg)} × ${l.reps}</span></span><b>${fmtNum(l.e1rm_kg)} kg</b></li>`).join('')}</ul><div class="small muted" style="margin-top:6px">Estimated 1-rep max</div></div>` : ''}
     ${p.head_to_head?.length ? `<h2>You vs ${esc(p.user.username)}</h2><div class="card">${p.head_to_head.map((h) => { const m = Math.max(h.me, h.them); return `<div class="so-h2h"><div class="row"><span class="grow small">${esc(h.exercise)}</span><span class="small ${h.me >= h.them ? 'so-win' : 'muted'}">${fmtNum(h.me)}</span><span class="small muted"> vs </span><span class="small ${h.them > h.me ? 'so-win' : 'muted'}">${fmtNum(h.them)}</span></div><div class="so-hbar"><span><i class="me" style="width:${(100 * h.me) / m}%"></i></span><span><i class="them" style="width:${(100 * h.them) / m}%"></i></span></div></div>`; }).join('')}<div class="small muted" style="margin-top:6px">Estimated 1RM, kg · you on the left</div></div>` : ''}
-    <h2>Recent</h2>${items.length ? items.map(feedCard).join('') : emptyState('people', 'No activity in the last 60 days.')}
-    ${p.me ? '' : `<button class="btn ghost danger block" style="margin-top:16px" data-unfriend>Remove friend</button>`}`;
-  view.onclick = async (e) => {
-    if (await socialClick(e, refresh)) return;
-    if (e.target.closest('[data-unfriend]') && confirm(`Remove ${p.user.username} as a friend?`)) { await api(`/social/friends/${id}`, { method: 'DELETE' }); go('#/friends/people'); }
-  };
+    <h2>Recent</h2>${items.length ? items.map(feedCard).join('') : emptyState('people', 'No activity in the last 60 days.')}`;
+  view.onclick = (e) => socialClick(e, refresh);
   bindCommentForms(refresh);
 }
 
-/* Show the Friends tab only when the server has accounts; badge it with pending requests. */
+/* Show the Friends tab only when the server has accounts. */
 async function initFriendsTab() {
   try {
     const me = await api('/me');
     const tab = $('#tabs [data-tab="friends"]');
     if (!tab || !me.accounts) return;
     tab.classList.remove('hidden');
-    tab.querySelector('.so-badge')?.remove();
-    if (me.friend_requests) tab.insertAdjacentHTML('beforeend', `<b class="so-badge">${me.friend_requests}</b>`);
     moveTabIndicator();
   } catch { /* offline */ }
 }

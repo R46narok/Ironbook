@@ -49,8 +49,7 @@ def me(request: Request):
     user = getattr(request.state, "user", None)
     if not user:
         return {"accounts": False, "username": None}
-    return {"accounts": True, "id": user["id"], "username": user["username"], "has_api_token": auth.has_api_token(user["id"]),
-            "friend_requests": len(social.friends(user["id"])["incoming"])}
+    return {"accounts": True, "id": user["id"], "username": user["username"], "has_api_token": auth.has_api_token(user["id"])}
 
 
 @app.post("/api/me/password")
@@ -103,21 +102,6 @@ def _me(request: Request) -> dict:
 @app.get("/api/social/friends")
 def social_friends(request: Request):
     return social.friends(_me(request)["id"])
-
-
-@app.post("/api/social/friends")
-def social_request(request: Request, body: dict):
-    return social.request(_me(request)["id"], body.get("username", ""))
-
-
-@app.post("/api/social/friends/{uid}/accept")
-def social_accept(request: Request, uid: int):
-    return social.accept(_me(request)["id"], uid)
-
-
-@app.delete("/api/social/friends/{uid}")
-def social_remove(request: Request, uid: int):
-    return social.remove(_me(request)["id"], uid)
 
 
 @app.get("/api/social/feed")

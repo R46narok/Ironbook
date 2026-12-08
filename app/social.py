@@ -2,7 +2,7 @@
 
 Friendships, reactions and comments live in users.db. A friend's training data is read from their own
 database file by pointing the request at it for the duration of one read (db.use_db), so every existing
-query works unchanged. Only accepted friends (and yourself) can be read.
+query works unchanged. Every signed-in user is friends with everyone (internal platform).
 """
 from __future__ import annotations
 
@@ -56,54 +56,16 @@ def _user_by_name(c, username: str):
 
 
 def friends(me: int) -> dict:
+    """Internal platform: every account is everyone's friend (no requests)."""
     with _conn() as c:
-        rows = c.execute(
-            """SELECT f.*, ur.username AS r_name, ua.username AS a_name FROM friendships f
-               JOIN users ur ON ur.id=f.requester_id JOIN users ua ON ua.id=f.addressee_id
-               WHERE f.requester_id=? OR f.addressee_id=? ORDER BY f.created_at DESC""", (me, me)).fetchall()
-    out = {"friends": [], "incoming": [], "outgoing": []}
-    for r in rows:
-        mine = r["requester_id"] == me
-        other = {"id": r["addressee_id"] if mine else r["requester_id"],
-                 "username": r["a_name"] if mine else r["r_name"], "since": r["created_at"]}
-        out["friends" if r["status"] == "accepted" else "outgoing" if mine else "incoming"].append(other)
-    out["friends"].sort(key=lambda f: f["username"].lower())
-    return out
+        rows = c.execute("SELECT id, username, created_at FROM users WHERE id != ? ORDER BY username COLLATE NOCASE",
+                         (me,)).fetchall()
+    return {"friends": [{"id": r["id"], "username": r["username"], "since": r["created_at"]} for r in rows],
+            "incoming": [], "outgoing": []}
 
 
 def friend_ids(me: int) -> list[int]:
     return [f["id"] for f in friends(me)["friends"]]
-
-
-def request(me: int, username: str) -> dict:
-    with _conn() as c:
-        u = _user_by_name(c, username)
-        if not u:
-            raise svc.NotFound(f"no user called {username!r}")
-        if u["id"] == me:
-            raise svc.Invalid("that's you")
-        theirs = c.execute("SELECT status FROM friendships WHERE requester_id=? AND addressee_id=?", (u["id"], me)).fetchone()
-        if theirs:  # they already asked: accept
-            c.execute("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?", (u["id"], me))
-        elif not c.execute("SELECT 1 FROM friendships WHERE requester_id=? AND addressee_id=?", (me, u["id"])).fetchone():
-            c.execute("INSERT INTO friendships VALUES (?,?, 'pending', ?)", (me, u["id"], _now()))
-    return friends(me)
-
-
-def accept(me: int, other: int) -> dict:
-    with _conn() as c:
-        if not c.execute("UPDATE friendships SET status='accepted' WHERE requester_id=? AND addressee_id=?",
-                         (other, me)).rowcount:
-            raise svc.NotFound("no such friend request")
-    return friends(me)
-
-
-def remove(me: int, other: int) -> dict:
-    """Decline a request, cancel your own, or unfriend."""
-    with _conn() as c:
-        c.execute("DELETE FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)",
-                  (me, other, other, me))
-    return friends(me)
 
 
 # ---------------------------------------------------------------- reading someone's data
