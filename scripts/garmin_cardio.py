@@ -5,7 +5,7 @@ Uses the same Garmin MCP server as garmin_readiness.py. Strength activities reco
 skipped (Ironbook already has the lifting). Re-running is safe: activities are keyed by Garmin id.
 
 Usage: garmin_cardio.py [days]      (default 14; use e.g. 180 once to backfill)
-Env:   GARMIN_MCP_CMD, IRONBOOK_URL  (see garmin_readiness.py)
+Env:   GARMIN_MCP_CMD, IRONBOOK_URL, IRONBOOK_TOKEN  (see garmin_readiness.py)
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import urllib.request
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from garmin_readiness import CMD, IRONBOOK, Mcp  # noqa: E402
+from garmin_readiness import CMD, HEADERS, IRONBOOK, Mcp  # noqa: E402
 
 SKIP = ("strength", "training", "yoga", "pilates", "breathwork", "meditation", "fitness_equipment")
 
@@ -55,7 +55,7 @@ def main() -> None:
         print(f"No Garmin cardio between {start} and {end}.")
         return
     req = urllib.request.Request(f"{IRONBOOK}/api/cardio", method="POST", data=json.dumps(out).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers=HEADERS)
     with urllib.request.urlopen(req) as r:
         res = json.load(r)
     print(f"{start} → {end}: {len(out)} activities ({res['added']} new, {res['updated']} updated)")

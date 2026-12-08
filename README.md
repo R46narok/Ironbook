@@ -56,3 +56,17 @@ standalone plate calculator.
 - Garmin cardio sync: `python3 scripts/garmin_cardio.py [days]` (default 14; 200 to backfill).
 - Scheduled sync: `scripts/garmin_sync.py` runs readiness + cardio; `scripts/com.ironbook.garmin-sync.plist` runs it
   every 2 hours (interval, not clock times, so it can't silently miss a day). Log: ~/Library/Logs/ironbook-garmin-sync.log.
+
+## Cloud (AWS Lightsail)
+
+Since 2026-12-08 the live copy runs on a $5/mo Lightsail nano instance (`ironbook`, eu-central-1, static IP
+`ironbook-ip` <server-ip>) at **https://<server-ip-with-dashes>.sslip.io**, behind Caddy (automatic Let's Encrypt).
+
+- Password gate: set `IRONBOOK_PASSWORD` (server: `/etc/ironbook/ironbook.env`). Browsers sign in once at `/login`
+  (400-day cookie); scripts and MCP clients send `Authorization: Bearer <password>`. Unset = no gate (Air/tailnet).
+- App: systemd `ironbook.service` (venv in `/opt/ironbook`, listens on 127.0.0.1:8000); DB `/var/lib/ironbook/ironbook.db`.
+- Backups: Lightsail automatic daily snapshots (01:00 UTC, last 7) plus `/etc/cron.daily/ironbook-backup`
+  (sqlite `.backup` copies in `/var/lib/ironbook/backups`, last 14).
+- Update: `./deploy-aws.sh` (SSH key `~/.ssh/ironbook-lightsail.pem`).
+- Garmin sync on the Air reads `IRONBOOK_URL` / `IRONBOOK_TOKEN` from `~/.config/ironbook/sync.env`.
+- MCP: `claude mcp add --transport http ironbook https://<server-ip-with-dashes>.sslip.io/mcp --header "Authorization: Bearer <password>"`

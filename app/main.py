@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import auth
 from . import load as ld
 from . import plans as pl
 from . import progress as prog
@@ -33,6 +34,10 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Ironbook", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+app.middleware("http")(auth.middleware)
+app.add_api_route("/login", auth.login, methods=["GET", "POST"], include_in_schema=False)
 
 
 @app.middleware("http")
@@ -333,5 +338,5 @@ asgi = McpSlash(app)
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(asgi, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")), proxy_headers=True,
+    uvicorn.run(asgi, host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", "8000")), proxy_headers=True,
                 forwarded_allow_ips="*")

@@ -8,6 +8,7 @@ training readiness (when the watch provides it) to Ironbook's /api/readiness/{da
 Usage: garmin_readiness.py [YYYY-MM-DD]
 Env:   GARMIN_MCP_CMD  command that starts the Garmin MCP server on stdio (default ~/.local/bin/garmin-mcp-podman)
        IRONBOOK_URL    Ironbook base URL (default http://127.0.0.1:8711)
+       IRONBOOK_TOKEN  Ironbook password, sent as a Bearer token (only when the server has one)
 """
 from __future__ import annotations
 
@@ -20,7 +21,18 @@ import urllib.request
 from datetime import date
 
 CMD = shlex.split(os.environ.get("GARMIN_MCP_CMD", os.path.expanduser("~/.local/bin/garmin-mcp-podman")))
+# Optional KEY=VALUE overrides (e.g. IRONBOOK_URL / IRONBOOK_TOKEN for the cloud server), so the
+# LaunchAgent needs no edit when the server moves.
+_ENV_FILE = os.path.expanduser("~/.config/ironbook/sync.env")
+if os.path.exists(_ENV_FILE):
+    for _line in open(_ENV_FILE):
+        _k, _, _v = _line.strip().partition("=")
+        if _k and not _k.startswith("#") and _v:
+            os.environ.setdefault(_k.strip(), _v.strip())
 IRONBOOK = os.environ.get("IRONBOOK_URL", "http://127.0.0.1:8711").rstrip("/")
+HEADERS = {"Content-Type": "application/json"}
+if os.environ.get("IRONBOOK_TOKEN"):
+    HEADERS["Authorization"] = "Bearer " + os.environ["IRONBOOK_TOKEN"]
 
 
 class Mcp:
@@ -84,7 +96,7 @@ def main() -> None:
     if len(body) == 1:
         sys.exit(f"No Garmin recovery data for {day} yet (has the watch synced?)")
     req = urllib.request.Request(f"{IRONBOOK}/api/readiness/{day}", method="PUT", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers=HEADERS)
     with urllib.request.urlopen(req) as r:
         out = json.load(r)
     print(f"{day}: readiness {out['score']} ({out['band']}) · " + " · ".join(f"{c['name']} {c['detail']}" for c in out["components"]))
