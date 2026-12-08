@@ -8,7 +8,7 @@ Off unless IRONBOOK_AUTH=users (the tailnet-only Air install leaves it off and k
 - Scripts and MCP clients send `Authorization: Bearer <api token>` (made in Settings → Account).
 
 Admin CLI (run on the server):  python -m app.auth create <username> [--db-file NAME]   (password from stdin)
-                                python -m app.auth token <username>                     (prints a new API token)
+                                python -m app.auth token <username> [label]             (new API token; replaces only that label's)
 """
 from __future__ import annotations
 
@@ -71,6 +71,8 @@ def _conn() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.executescript(SCHEMA)
+    if "label" not in {r[1] for r in c.execute("PRAGMA table_info(api_tokens)")}:
+        c.execute("ALTER TABLE api_tokens ADD COLUMN label TEXT NOT NULL DEFAULT 'app'")
     return c
 
 
@@ -139,18 +141,19 @@ def end_session(token: str) -> None:
         c.execute("DELETE FROM sessions WHERE token_hash=?", (_sha(token),))
 
 
-def new_api_token(user_id: int) -> str:
-    """Replace the user's API token (one per user) and return the new one."""
+def new_api_token(user_id: int, label: str = "app") -> str:
+    """Replace the user's API token with this label (Settings uses "app") and return the new one."""
     token = "ib_" + secrets.token_urlsafe(30)
     with _conn() as c:
-        c.execute("DELETE FROM api_tokens WHERE user_id=?", (user_id,))
-        c.execute("INSERT INTO api_tokens VALUES (?,?,?)", (_sha(token), user_id, _now()))
+        c.execute("DELETE FROM api_tokens WHERE user_id=? AND label=?", (user_id, label))
+        c.execute("INSERT INTO api_tokens(token_hash, user_id, created_at, label) VALUES (?,?,?,?)",
+                  (_sha(token), user_id, _now(), label))
     return token
 
 
 def has_api_token(user_id: int) -> bool:
     with _conn() as c:
-        return bool(c.execute("SELECT 1 FROM api_tokens WHERE user_id=?", (user_id,)).fetchone())
+        return bool(c.execute("SELECT 1 FROM api_tokens WHERE user_id=? AND label='app'", (user_id,)).fetchone())
 
 
 def change_password(user_id: int, current: str, new: str, keep_session: str | None) -> None:
@@ -287,12 +290,12 @@ def _cli(argv: list[str]) -> None:
         pw = sys.stdin.readline().rstrip("\n")
         u = create_user(argv[1], pw, db_file)
         print(f"created user {u['username']} (id {u['id']}) -> {user_db_path(u)}")
-    elif len(argv) == 2 and argv[0] == "token":
+    elif len(argv) in (2, 3) and argv[0] == "token":
         with _conn() as c:
             row = c.execute("SELECT id FROM users WHERE username=?", (argv[1],)).fetchone()
         if not row:
             sys.exit("no such user")
-        print(new_api_token(row["id"]))
+        print(new_api_token(row["id"], argv[2] if len(argv) == 3 else "cli"))
     else:
         sys.exit(__doc__)
 
