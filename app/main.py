@@ -49,7 +49,7 @@ def me(request: Request):
     user = getattr(request.state, "user", None)
     if not user:
         return {"accounts": False, "username": None}
-    return {"accounts": True, "id": user["id"], "username": user["username"], "has_api_token": auth.has_api_token(user["id"])}
+    return {"accounts": True, "id": user["id"], "username": user["username"], "avatar": auth.avatar_url(user), "has_api_token": auth.has_api_token(user["id"])}
 
 
 @app.post("/api/me/password")
@@ -63,6 +63,32 @@ def me_password(request: Request, body: dict):
     except auth.AuthError as e:
         raise HTTPException(400, str(e)) from e
     return {"ok": True}
+
+
+@app.post("/api/me/avatar")
+async def me_avatar(request: Request):
+    """Body: the image bytes (the app sends a ~256 px JPEG)."""
+    user = _me(request)
+    try:
+        return auth.set_avatar(user["id"], await request.body())
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/me/avatar", status_code=204)
+def me_avatar_delete(request: Request):
+    auth.clear_avatar(_me(request)["id"])
+
+
+@app.get("/api/avatars/{uid}")
+def avatar(request: Request, uid: int):
+    _me(request)  # signed-in users only (everyone is friends)
+    got = auth.read_avatar(uid)
+    if not got:
+        raise HTTPException(404)
+    data, mime = got
+    from fastapi.responses import Response
+    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @app.post("/api/me/token")

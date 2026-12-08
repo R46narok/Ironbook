@@ -58,9 +58,8 @@ def _user_by_name(c, username: str):
 def friends(me: int) -> dict:
     """Internal platform: every account is everyone's friend (no requests)."""
     with _conn() as c:
-        rows = c.execute("SELECT id, username, created_at FROM users WHERE id != ? ORDER BY username COLLATE NOCASE",
-                         (me,)).fetchall()
-    return {"friends": [{"id": r["id"], "username": r["username"], "since": r["created_at"]} for r in rows],
+        rows = c.execute("SELECT * FROM users WHERE id != ? ORDER BY username COLLATE NOCASE", (me,)).fetchall()
+    return {"friends": [{**auth.public(r), "since": r["created_at"]} for r in rows],
             "incoming": [], "outgoing": []}
 
 
@@ -74,7 +73,7 @@ def _visible(me: int, uid: int) -> dict:
     if uid != me and uid not in friend_ids(me):
         raise svc.NotFound("not your friend")
     with auth._conn() as c:
-        u = c.execute("SELECT id, username, db_file FROM users WHERE id=?", (uid,)).fetchone()
+        u = c.execute("SELECT id, username, db_file, avatar_v FROM users WHERE id=?", (uid,)).fetchone()
     if not u:
         raise svc.NotFound("no such user")
     return dict(u)
@@ -190,7 +189,7 @@ def _items_for(user: dict, days: int) -> list[dict]:
                           "distance_km": round(a["distance_m"] / 1000, 2) if a.get("distance_m") else None,
                           "avg_hr": a.get("avg_hr"), "notes": a.get("notes")})
     for it in items:
-        it["user"] = {"id": user["id"], "username": user["username"]}
+        it["user"] = auth.public(user)
     return items
 
 
@@ -199,7 +198,7 @@ def _attach_social(me: int, items: list[dict]) -> list[dict]:
         return items
     with _conn() as c:
         reacts = c.execute("SELECT r.*, u.username FROM reactions r JOIN users u ON u.id=r.user_id").fetchall()
-        comms = c.execute("SELECT cm.*, u.username FROM comments cm JOIN users u ON u.id=cm.user_id ORDER BY cm.id").fetchall()
+        comms = c.execute("SELECT cm.*, u.username, u.avatar_v FROM comments cm JOIN users u ON u.id=cm.user_id ORDER BY cm.id").fetchall()
     rk: dict = {}
     for r in reacts:
         rk.setdefault((r["owner_id"], r["kind"], r["item_id"]), []).append(r)
@@ -215,7 +214,8 @@ def _attach_social(me: int, items: list[dict]) -> list[dict]:
         it["reactions"] = [{"emoji": e, "count": n} for e, n in counts.items()]
         it["reacted_by"] = [r["username"] for r in rs]
         it["my_reaction"] = next((r["emoji"] for r in rs if r["user_id"] == me), None)
-        it["comments"] = [{"id": cm["id"], "username": cm["username"], "text": cm["text"], "at": cm["created_at"],
+        it["comments"] = [{"id": cm["id"], "username": cm["username"],
+                           "avatar": f"/api/avatars/{cm['user_id']}?v={cm['avatar_v']}" if cm["avatar_v"] else None, "text": cm["text"], "at": cm["created_at"],
                            "mine": cm["user_id"] == me} for cm in ck.get(key, [])]
     return items
 
@@ -271,7 +271,7 @@ def delete_comment(me: int, comment_id: int) -> None:
 def _summary(user: dict) -> dict:
     with as_user(user):
         w, cd = _activity_days()
-        return {"user": {"id": user["id"], "username": user["username"]}, "week": _week_totals(), "streak": _streak(w, cd)}
+        return {"user": auth.public(user), "week": _week_totals(), "streak": _streak(w, cd)}
 
 
 def leaderboard(me: dict) -> dict:
@@ -293,7 +293,7 @@ def profile(me: dict, uid: int) -> dict:
     with as_user(user):
         w, cd = _activity_days()
         prs, lifts = _pr_index()
-        out = {"user": {"id": user["id"], "username": user["username"]}, "me": uid == me["id"],
+        out = {"user": auth.public(user), "me": uid == me["id"],
                "week": _week_totals(), "streak": _streak(w, cd), "plan": _plan_summary(),
                "all_time_workouts": svc.stats(1)["all_time_workouts"], "top_lifts": lifts[:8],
                "calendar": sorted({svc.local_date(x["started_at"]) for x in w + cd if

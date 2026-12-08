@@ -71,6 +71,8 @@ def _conn() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     c.executescript(SCHEMA)
+    if "avatar_v" not in {r[1] for r in c.execute("PRAGMA table_info(users)")}:
+        c.execute("ALTER TABLE users ADD COLUMN avatar_v INTEGER")  # set when a profile picture exists (cache buster)
     if "label" not in {r[1] for r in c.execute("PRAGMA table_info(api_tokens)")}:
         c.execute("ALTER TABLE api_tokens ADD COLUMN label TEXT NOT NULL DEFAULT 'app'")
     return c
@@ -97,6 +99,64 @@ def check_password(pw: str, stored: str) -> bool:
 
 def user_db_path(user: sqlite3.Row | dict) -> str:
     return os.path.join(DATA_DIR, user["db_file"] or os.path.join("users", f"{user['id']}.db"))
+
+
+# ---------------------------------------------------------------- profile pictures
+
+AVATAR_DIR = os.path.join(DATA_DIR, "avatars")
+AVATAR_MAX = 400_000  # bytes; the app uploads ~256 px JPEGs of 20-60 KB
+AVATAR_TYPES = {b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp", b"\x89PNG": "image/png"}
+
+
+def avatar_url(user) -> str | None:
+    v = user["avatar_v"] if "avatar_v" in user.keys() else None
+    return f"/api/avatars/{user['id']}?v={v}" if v else None
+
+
+def public(user) -> dict:
+    return {"id": user["id"], "username": user["username"], "avatar": avatar_url(user)}
+
+
+def _avatar_type(data: bytes) -> str | None:
+    for magic, mime in AVATAR_TYPES.items():
+        if data.startswith(magic) and (mime != "image/webp" or data[8:12] == b"WEBP"):
+            return mime
+    return None
+
+
+def set_avatar(user_id: int, data: bytes) -> dict:
+    if not data:
+        raise AuthError("No image received.")
+    if len(data) > AVATAR_MAX:
+        raise AuthError("Image too large.")
+    if not _avatar_type(data):
+        raise AuthError("Use a JPEG, PNG or WebP image.")
+    os.makedirs(AVATAR_DIR, exist_ok=True)
+    tmp = os.path.join(AVATAR_DIR, f".{user_id}.tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(AVATAR_DIR, str(user_id)))
+    with _conn() as c:
+        c.execute("UPDATE users SET avatar_v=? WHERE id=?", (int(datetime.now().timestamp()), user_id))
+        return public(c.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
+
+
+def clear_avatar(user_id: int) -> None:
+    try:
+        os.remove(os.path.join(AVATAR_DIR, str(user_id)))
+    except FileNotFoundError:
+        pass
+    with _conn() as c:
+        c.execute("UPDATE users SET avatar_v=NULL WHERE id=?", (user_id,))
+
+
+def read_avatar(user_id: int) -> tuple[bytes, str] | None:
+    try:
+        with open(os.path.join(AVATAR_DIR, str(int(user_id))), "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        return None
+    return data, _avatar_type(data) or "application/octet-stream"
 
 
 # ---------------------------------------------------------------- accounts

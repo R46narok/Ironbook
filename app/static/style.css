@@ -753,3 +753,8 @@ img, svg, canvas, table { max-width: 100%; }
 .so-hbar i.me { background: var(--accent); border-radius: 4px 0 0 4px; }
 .so-hbar i.them { background: var(--muted); border-radius: 0 4px 4px 0; }
 .so-win { color: var(--accent); font-weight: 700; }
+
+/* profile pictures */
+.so-img { object-fit: cover; padding: 0; background: var(--surface-2); }
+.acct-me { gap: 12px; }
+.acct-pic { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }

@@ -78,3 +78,5 @@ Since 2026-12-08 the live copy runs on a $5/mo Lightsail nano instance (`ironboo
   reactions, comments), a weekly leaderboard (sessions, volume, cardio km, streak) and profiles (streak, 12-week
   activity grid, current plan and goal, best lifts, head-to-head lifts). Internal platform: every account is
   friends with every other one automatically (no requests). Reactions/comments live in users.db (app/social.py).
+- Profile pictures: Settings → Account → Add photo. The browser crops to a 256 px square JPEG (~30 KB) before upload;
+  files live in `/var/lib/ironbook/avatars/<user id>` (copied by the nightly backup), served at `/api/avatars/<id>` to signed-in users.

@@ -1496,7 +1496,8 @@ async function renderAccount() {
   box.innerHTML = `
     <h2>Account</h2>
     <div class="list set-list">
-      <div class="item"><div class="grow"><div class="lbl">Signed in as</div><div class="sub">${esc(me.username)}</div></div></div>
+      <div class="item acct-me">${userAvatar(me, 52)}<div class="grow"><div class="lbl">${esc(me.username)}</div><div class="sub">Profile picture shows in Friends.</div></div>
+        <div class="acct-pic"><button class="btn sm" data-acct="pic">${me.avatar ? 'Change' : 'Add photo'}</button>${me.avatar ? '<button class="btn ghost sm" data-acct="nopic">Remove</button>' : ''}</div></div>
       <button class="item" data-acct="password"><div class="grow"><div class="lbl">Change password</div><div class="sub">Signs out your other devices.</div></div><span class="muted">›</span></button>
       <button class="item" data-acct="token"><div class="grow"><div class="lbl">API token</div><div class="sub">For Garmin sync and AI agents (MCP). ${me.has_api_token ? 'Making a new one stops the old one.' : 'None yet.'}</div></div><span class="muted small">${me.has_api_token ? 'New' : 'Create'}</span></button>
       <button class="item" data-acct="logout"><div class="grow"><div class="lbl">Sign out</div><div class="sub">Also clears this device's offline copies.</div></div><span class="muted">⎋</span></button>
@@ -1506,7 +1507,12 @@ async function renderAccount() {
     if (!t) return;
     e.stopPropagation();
     const what = t.dataset.acct;
-    if (what === 'logout') {
+    if (what === 'pic') {
+      try { t.disabled = true; if (await pickAvatar()) { toast('Profile picture updated'); renderAccount(); } }
+      catch (err) { toast(err.message); } finally { t.disabled = false; }
+    } else if (what === 'nopic') {
+      await api('/me/avatar', { method: 'DELETE' }); toast('Profile picture removed'); renderAccount();
+    } else if (what === 'logout') {
       apiCache.clear();
       [DRAFT_KEY].forEach((k) => store.del(k));
       if (window.caches) for (const k of await caches.keys()) if (k.startsWith('ironbook')) await caches.delete(k);
@@ -1662,7 +1668,28 @@ const ago = (iso) => {
   return fmtDate(iso, { day: 'numeric', month: 'short' });
 };
 const hue = (name) => [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
-const userAvatar = (u, size = 40) => `<span class="avatar so-av" style="--h:${hue(u.username)};width:${size}px;height:${size}px">${esc(u.username.slice(0, 2).toUpperCase())}</span>`;
+const userAvatar = (u, size = 40) => (u.avatar
+  ? `<img class="avatar so-av so-img" src="${esc(u.avatar)}" alt="" loading="lazy" style="--h:${hue(u.username)};width:${size}px;height:${size}px">`
+  : `<span class="avatar so-av" style="--h:${hue(u.username)};width:${size}px;height:${size}px;font-size:${Math.max(11, Math.round(size / 3))}px">${esc(u.username.slice(0, 2).toUpperCase())}</span>`);
+
+/* Profile picture: square-crop and shrink to 256 px JPEG in the browser, so uploads are ~30 KB. */
+async function pickAvatar() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*';
+  const file = await new Promise((res) => { input.onchange = () => res(input.files[0]); input.click(); });
+  if (!file) return null;
+  let img;
+  try { img = await createImageBitmap(file); } catch { throw new Error("Couldn't read that image"); }
+  const side = Math.min(img.width, img.height); const out = 256;
+  const cv = document.createElement('canvas'); cv.width = out; cv.height = out;
+  cv.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.85));
+  const r = await fetch('/api/me/avatar', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || 'Upload failed');
+  apiCache.clear();
+  return data;
+}
 const friendsSeg = (on, reqs = 0) => `<div class="seg so-seg">${[['feed', 'Feed', '#/friends'], ['board', 'Leaderboard', '#/friends/board'], ['people', 'People', '#/friends/people']]
   .map(([k, l, h]) => `<button class="${k === on ? 'on' : ''}" data-go="${h}">${l}</button>`).join('')}</div>`;
 
