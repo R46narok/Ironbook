@@ -62,11 +62,15 @@ standalone plate calculator.
 Since 2026-12-08 the live copy runs on a $5/mo Lightsail nano instance (`ironbook`, eu-central-1, static IP
 `ironbook-ip` <server-ip>) at **https://<server-ip-with-dashes>.sslip.io**, behind Caddy (automatic Let's Encrypt).
 
-- Password gate: set `IRONBOOK_PASSWORD` (server: `/etc/ironbook/ironbook.env`). Browsers sign in once at `/login`
-  (400-day cookie); scripts and MCP clients send `Authorization: Bearer <password>`. Unset = no gate (Air/tailnet).
+- Accounts (`IRONBOOK_AUTH=users` in `/etc/ironbook/ironbook.env`): anyone can register at `/register`
+  (`IRONBOOK_REGISTRATION=closed` turns that off). Each user has their own SQLite file (`users/<id>.db`; Stanimir's
+  is the original `ironbook.db`), accounts and sessions are in `users.db`. Browsers get a 400-day session cookie;
+  scripts and MCP clients send `Authorization: Bearer <API token>` (Settings → Account → API token).
+  Admin: `sudo -u ironbook env $(sudo cat /etc/ironbook/ironbook.env | xargs) /opt/ironbook/venv/bin/python -m app.auth token <user>`.
+  Unset = single user, no login (Air/tailnet).
 - App: systemd `ironbook.service` (venv in `/opt/ironbook`, listens on 127.0.0.1:8000); DB `/var/lib/ironbook/ironbook.db`.
 - Backups: Lightsail automatic daily snapshots (01:00 UTC, last 7) plus `/etc/cron.daily/ironbook-backup`
-  (sqlite `.backup` copies in `/var/lib/ironbook/backups`, last 14).
+  (sqlite `.backup` copies of every database in `/var/lib/ironbook/backups`, last 14 days).
 - Update: `./deploy-aws.sh` (SSH key `~/.ssh/ironbook-lightsail.pem`).
 - Garmin sync on the Air reads `IRONBOOK_URL` / `IRONBOOK_TOKEN` from `~/.config/ironbook/sync.env`.
-- MCP: `claude mcp add --transport http ironbook https://<server-ip-with-dashes>.sslip.io/mcp --header "Authorization: Bearer <password>"`
+- MCP: `claude mcp add --transport http ironbook https://<server-ip-with-dashes>.sslip.io/mcp --header "Authorization: Bearer <API token>"`

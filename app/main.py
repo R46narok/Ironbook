@@ -23,7 +23,8 @@ STATIC = Path(__file__).parent / "static"
 _V = str(int(max((STATIC / f).stat().st_mtime for f in ("app.js", "style.css"))))
 INDEX_HTML = (STATIC / "index.html").read_text().replace("{{V}}", _V)
 
-init_db()
+if not auth.ENABLED:
+    init_db()
 mcp_app = mcp.streamable_http_app()  # creates the session manager
 
 
@@ -38,6 +39,38 @@ app = FastAPI(title="Ironbook", lifespan=lifespan, docs_url="/api/docs", openapi
 
 app.middleware("http")(auth.middleware)
 app.add_api_route("/login", auth.login, methods=["GET", "POST"], include_in_schema=False)
+app.add_api_route("/register", auth.register, methods=["GET", "POST"], include_in_schema=False)
+app.add_api_route("/logout", auth.logout, methods=["POST"], include_in_schema=False)
+
+
+@app.get("/api/me")
+def me(request: Request):
+    user = getattr(request.state, "user", None)
+    if not user:
+        return {"accounts": False, "username": None}
+    return {"accounts": True, "username": user["username"], "has_api_token": auth.has_api_token(user["id"])}
+
+
+@app.post("/api/me/password")
+def me_password(request: Request, body: dict):
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(404)
+    try:
+        auth.change_password(user["id"], body.get("current", ""), body.get("new", ""),
+                             request.cookies.get(auth.COOKIE))
+    except auth.AuthError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"ok": True}
+
+
+@app.post("/api/me/token")
+def me_token(request: Request):
+    """Make a new API token for scripts and MCP clients (replaces the old one). Shown once."""
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(404)
+    return {"token": auth.new_api_token(user["id"])}
 
 
 @app.middleware("http")

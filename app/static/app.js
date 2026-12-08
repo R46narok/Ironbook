@@ -1470,6 +1470,57 @@ function goalChips(goal) {
 }
 
 /* ------------------------------------------------------------------ settings view */
+/* Account (only when the server has accounts turned on). */
+async function renderAccount() {
+  const box = $('[data-account]');
+  let me;
+  try { me = await api('/me'); } catch { return; }
+  if (!box || !me.accounts) return;
+  box.innerHTML = `
+    <h2>Account</h2>
+    <div class="list set-list">
+      <div class="item"><div class="grow"><div class="lbl">Signed in as</div><div class="sub">${esc(me.username)}</div></div></div>
+      <button class="item" data-acct="password"><div class="grow"><div class="lbl">Change password</div><div class="sub">Signs out your other devices.</div></div><span class="muted">›</span></button>
+      <button class="item" data-acct="token"><div class="grow"><div class="lbl">API token</div><div class="sub">For Garmin sync and AI agents (MCP). ${me.has_api_token ? 'Making a new one stops the old one.' : 'None yet.'}</div></div><span class="muted small">${me.has_api_token ? 'New' : 'Create'}</span></button>
+      <button class="item" data-acct="logout"><div class="grow"><div class="lbl">Sign out</div><div class="sub">Also clears this device's offline copies.</div></div><span class="muted">⎋</span></button>
+    </div>`;
+  box.onclick = async (e) => {
+    const t = e.target.closest('[data-acct]');
+    if (!t) return;
+    e.stopPropagation();
+    const what = t.dataset.acct;
+    if (what === 'logout') {
+      apiCache.clear();
+      [DRAFT_KEY].forEach((k) => store.del(k));
+      if (window.caches) for (const k of await caches.keys()) if (k.startsWith('ironbook')) await caches.delete(k);
+      const f = document.createElement('form'); f.method = 'post'; f.action = '/logout'; document.body.append(f); f.submit();
+    } else if (what === 'password') {
+      openSheet('Change password', `<div class="stack">
+        <input class="field" type="password" data-cur placeholder="Current password" autocomplete="current-password">
+        <input class="field" type="password" data-new placeholder="New password (8+ characters)" autocomplete="new-password">
+        <button class="btn primary" data-save>Save</button></div>`, { onMount(m, close) {
+        $('[data-save]', m).onclick = async () => {
+          try { await api('/me/password', { method: 'POST', body: { current: $('[data-cur]', m).value, new: $('[data-new]', m).value } }); close(); toast('Password changed'); }
+          catch (err) { toast(err.message); }
+        };
+      } });
+    } else if (what === 'token') {
+      if (me.has_api_token && !confirm('Make a new API token? The old one stops working (update Garmin sync and agents).')) return;
+      const { token } = await api('/me/token', { method: 'POST' });
+      me.has_api_token = true;
+      const mcp = `${location.origin}/mcp`;
+      openSheet('API token', `<div class="stack">
+        <p class="small muted">Copy it now: it is shown only once. Send it as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+        <input class="field" readonly value="${esc(token)}" data-tok>
+        <button class="btn primary" data-copy>Copy token</button>
+        <p class="small muted">Claude Code: <code>claude mcp add --transport http ironbook ${esc(mcp)} --header "Authorization: Bearer ${esc(token)}"</code></p>
+        <p class="small muted">Garmin sync: put <code>IRONBOOK_URL=${esc(location.origin)}</code> and <code>IRONBOOK_TOKEN=…</code> in <code>~/.config/ironbook/sync.env</code>.</p></div>`, { onMount(m) {
+        $('[data-copy]', m).onclick = async () => { try { await navigator.clipboard.writeText(token); toast('Copied'); } catch { $('[data-tok]', m).select(); } };
+      } });
+    }
+  };
+}
+
 function viewSettings() {
   setTop('Settings');
   const sw = (key, on, disabled = false) => `<button class="switch" role="switch" aria-checked="${!!on}" data-sw="${key}"${disabled ? ' disabled' : ''}></button>`;
@@ -1484,6 +1535,7 @@ function viewSettings() {
     : window.isSecureContext ? 'Not supported by this browser.' : 'Only works on the https:// address.';
   const mcpUrl = `${location.origin}/mcp`;
   view.innerHTML = `
+    <div data-account></div>
     <h2>Appearance</h2>
     <div class="list set-list">
       <div class="set-block"><div class="lbl">Theme</div>
@@ -1527,6 +1579,7 @@ function viewSettings() {
     <div data-install style="margin-top:14px"></div>
     <div class="about">Ironbook · settings are saved on this device</div>`;
   renderInstall();
+  renderAccount();
   view.onclick = async (e) => {
     const t = e.target.closest('[data-t],[data-a],[data-m],[data-sw],[data-d],[data-clear],[data-mcp],[data-p],[data-platecalc]');
     if (!t) return;

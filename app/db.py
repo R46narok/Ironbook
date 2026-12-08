@@ -1,6 +1,10 @@
 """SQLite storage for Ironbook."""
+from __future__ import annotations
+
+import contextvars
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 
 DB_PATH = os.environ.get("IRONBOOK_DB", "/data/ironbook.db")
@@ -190,12 +194,39 @@ SEED_EXERCISES = [
 ]
 
 
-def connect() -> sqlite3.Connection:
-    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=10)
+# Each signed-in user has their own SQLite file; the request's file is held in a context variable
+# (set by the auth middleware). Without multi-user mode everything uses DB_PATH.
+_current: contextvars.ContextVar[str | None] = contextvars.ContextVar("ironbook_db", default=None)
+_ready: set[str] = set()
+_ready_lock = threading.Lock()
+
+
+def use_db(path: str | None):
+    """Point this request (and tasks it spawns) at a user's database file. Returns a reset token."""
+    return _current.set(path)
+
+
+def reset_db(token) -> None:
+    _current.reset(token)
+
+
+def current_path() -> str:
+    return _current.get() or DB_PATH
+
+
+def _open(path: str) -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def connect() -> sqlite3.Connection:
+    path = current_path()
+    if path not in _ready:
+        init_db(path)
+    return _open(path)
 
 
 @contextmanager
@@ -211,17 +242,30 @@ def tx():
         conn.close()
 
 
-def init_db() -> None:
-    with tx() as conn:
-        conn.executescript(SCHEMA)
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(workouts)")}
-        if "plan_day_id" not in cols:
-            conn.execute("ALTER TABLE workouts ADD COLUMN plan_day_id INTEGER REFERENCES plan_days(id) ON DELETE SET NULL")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_workouts_plan_day ON workouts(plan_day_id)")
-        if "muscles" not in {r[1] for r in conn.execute("PRAGMA table_info(exercises)")}:
-            conn.execute("ALTER TABLE exercises ADD COLUMN muscles TEXT")  # JSON override of the inferred muscle map
-        if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
-            conn.executemany(
-                "INSERT INTO exercises(name, muscle_group, equipment, kind) VALUES (?,?,?,?)",
-                SEED_EXERCISES,
-            )
+def init_db(path: str | None = None) -> None:
+    path = path or current_path()
+    with _ready_lock:
+        if path in _ready:
+            return
+        conn = _open(path)
+        try:
+            _migrate(conn)
+            conn.commit()
+        finally:
+            conn.close()
+        _ready.add(path)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(workouts)")}
+    if "plan_day_id" not in cols:
+        conn.execute("ALTER TABLE workouts ADD COLUMN plan_day_id INTEGER REFERENCES plan_days(id) ON DELETE SET NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_workouts_plan_day ON workouts(plan_day_id)")
+    if "muscles" not in {r[1] for r in conn.execute("PRAGMA table_info(exercises)")}:
+        conn.execute("ALTER TABLE exercises ADD COLUMN muscles TEXT")  # JSON override of the inferred muscle map
+    if conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0] == 0:
+        conn.executemany(
+            "INSERT INTO exercises(name, muscle_group, equipment, kind) VALUES (?,?,?,?)",
+            SEED_EXERCISES,
+        )
