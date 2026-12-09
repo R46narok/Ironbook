@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ship the current code to the Lightsail server (Ironbook in the cloud) and restart it. Data stays in
+# Ship the current code to the Lightsail server (Hybrd in the cloud) and restart it. Data stays in
 # /var/lib/ironbook on the server. Server setup and backups: see README "Cloud (AWS Lightsail)".
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -16,6 +16,6 @@ rm -rf app && mv app.new/app app && rm -rf app.new
 chown -R root: /opt/ironbook
 systemctl enable -q ironbook caddy
 systemctl restart ironbook
-for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health >/dev/null && echo "Ironbook up" && exit 0; sleep 1; done
+for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health >/dev/null && echo "Hybrd up" && exit 0; sleep 1; done
 journalctl -u ironbook -n 30 --no-pager; exit 1
 REMOTE

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build and (re)start Ironbook on the local Podman machine. Data lives in the ironbook-data volume.
+# Build and (re)start Hybrd on the local Podman machine. Data lives in the ironbook-data volume.
 set -euo pipefail
 export PATH=/opt/podman/bin:$PATH
 cd "$(dirname "$0")"
