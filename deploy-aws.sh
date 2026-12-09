@@ -3,7 +3,9 @@
 # /var/lib/ironbook on the server. Server setup and backups: see README "Cloud (AWS Lightsail)".
 set -euo pipefail
 cd "$(dirname "$0")"
-HOST=${IRONBOOK_SSH:-ubuntu@<server-ip>}
+# Server address lives in .deploy.env (git-ignored), e.g. IRONBOOK_SSH=ubuntu@1.2.3.4
+[ -f .deploy.env ] && . ./.deploy.env
+HOST=${IRONBOOK_SSH:?set IRONBOOK_SSH in .deploy.env}
 KEY=${IRONBOOK_SSH_KEY:-$HOME/.ssh/ironbook-lightsail.pem}
 COPYFILE_DISABLE=1 tar czf - --no-xattrs --exclude __pycache__ app requirements.txt | ssh -i "$KEY" "$HOST" 'cat > /tmp/ironbook.tgz'
 ssh -i "$KEY" "$HOST" 'sudo bash -s' <<'REMOTE'
