@@ -1,4 +1,4 @@
-"""Ironbook: workout logger web app + REST API + MCP server (streamable HTTP at /mcp)."""
+"""Hybrd: workout logger web app + REST API + MCP server (streamable HTTP at /mcp)."""
 from __future__ import annotations
 
 import os
@@ -35,7 +35,7 @@ async def lifespan(_app: FastAPI):
         yield
 
 
-app = FastAPI(title="Ironbook", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Hybrd", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 
 app.middleware("http")(auth.middleware)

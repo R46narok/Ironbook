@@ -1,4 +1,4 @@
-"""SQLite storage for Ironbook."""
+"""SQLite storage for Hybrd."""
 from __future__ import annotations
 
 import contextvars

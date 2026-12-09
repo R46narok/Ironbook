@@ -1,4 +1,4 @@
-# Ironbook
+# Hybrd
 
 Self-hosted workout logger: mobile web app (installable PWA) + REST API + MCP server, one container.
 
@@ -35,7 +35,7 @@ Planned sessions show a suggested load per exercise (double progression on last 
 RPE, the plan's target, time since last done, and today's readiness) and start pre-filled with it.
 After each working set the workout screen asks for RPE (toggle in Settings).
 
-Pull last night's Garmin data into Ironbook (uses a stdio Garmin MCP server, by default `~/.local/bin/garmin-mcp-podman`):
+Pull last night's Garmin data into Hybrd (uses a stdio Garmin MCP server, by default `~/.local/bin/garmin-mcp-podman`):
 
     python3 scripts/garmin_readiness.py            # today
     python3 scripts/garmin_readiness.py 2026-12-05

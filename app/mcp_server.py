@@ -17,7 +17,7 @@ _hosts = [h.strip() for h in os.environ.get(
     "IRONBOOK_ALLOWED_HOSTS", "localhost,localhost:*,127.0.0.1,127.0.0.1:*").split(",") if h.strip()]
 
 mcp = FastMCP(
-    "ironbook",
+    "hybrd",
     instructions=(
         "Workout log (strength training). Weights are kilograms, durations seconds, times ISO 8601 UTC. "
         "Use list_exercises to find exercise ids/names before logging; log_workout accepts exercise names "
@@ -197,7 +197,7 @@ def log_cardio(activities: list[CardioIn]) -> dict:
 
 @mcp.tool()
 def list_cardio(days: int = 30) -> list[dict]:
-    """Runs and other cardio stored in Ironbook for the last N days, each with its computed load."""
+    """Runs and other cardio stored in Hybrd for the last N days, each with its computed load."""
     return ld.list_cardio(days)
 
 

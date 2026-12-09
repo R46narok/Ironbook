@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Garmin → Ironbook: readiness (sleep/HRV) + last 14 days of cardio, every 2 hours and once at login/load.
+<!-- Garmin → Hybrd: readiness (sleep/HRV) + last 14 days of cardio, every 2 hours and once at login/load.
      Replaces com.ironbook.garmin-readiness and com.ironbook.garmin-cardio (fixed clock times did not fire reliably). -->
 <plist version="1.0">
 <dict>

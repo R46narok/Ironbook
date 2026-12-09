@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Copy recent Garmin cardio activities (runs, rides, swims...) into Ironbook for the hybrid load view.
+"""Copy recent Garmin cardio activities (runs, rides, swims...) into Hybrd for the hybrid load view.
 
 Uses the same Garmin MCP server as garmin_readiness.py. Strength activities recorded on the watch are
-skipped (Ironbook already has the lifting). Re-running is safe: activities are keyed by Garmin id.
+skipped (Hybrd already has the lifting). Re-running is safe: activities are keyed by Garmin id.
 
 Usage: garmin_cardio.py [days]      (default 14; use e.g. 180 once to backfill)
 Env:   GARMIN_MCP_CMD, IRONBOOK_URL, IRONBOOK_TOKEN  (see garmin_readiness.py)

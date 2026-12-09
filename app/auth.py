@@ -258,14 +258,14 @@ def _page(mode: str = "login", error: str = "", username: str = "") -> HTMLRespo
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icon-180.png">
-<title>Ironbook · {'Create account' if reg else 'Sign in'}</title><style>
+<title>Hybrd · {'Create account' if reg else 'Sign in'}</title><style>
 body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1115;color:#e8eaed;
 font:16px -apple-system,system-ui,sans-serif}}form{{width:min(320px,85vw);display:grid;gap:12px}}
 h1{{margin:0 0 8px;font-size:28px}}input,button{{font:inherit;padding:14px;border-radius:12px;border:1px solid #2a2f3a}}
 input{{background:#171a21;color:inherit}}button{{background:#c6f432;color:#0f1115;font-weight:600;border:0}}
 .err{{color:#ff6b6b;margin:0}}.hint,.alt{{color:#9aa0a6;margin:0;font-size:14px}}.alt{{text-align:center;margin-top:8px}}
 a{{color:#c6f432}}</style></head><body><form method="post" action="/{mode}">
-<h1>Ironbook</h1>{err}
+<h1>Hybrd</h1>{err}
 <input name="username" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off"
  value="{html.escape(username)}" required {'' if username else 'autofocus'}>
 <input type="password" name="password" placeholder="Password" autocomplete="{'new-password' if reg else 'current-password'}"

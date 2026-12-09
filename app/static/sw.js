@@ -1,8 +1,8 @@
-// Ironbook service worker.
+// Hybrd service worker.
 // App shell and fonts: network-first, falling back to cache (so updates land immediately when online).
 // GET /api: network-first with cached fallback, so history and records stay readable offline.
 // Writes and /mcp are never touched.
-const VERSION = 'ironbook-v3';
+const VERSION = 'ironbook-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/static/icon.svg', '/static/icon-192.png', '/static/icon-512.png', '/static/icon-180.png'];
 
 self.addEventListener('install', (e) => {

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Copy last night's recovery data from Garmin into Ironbook's readiness log.
+"""Copy last night's recovery data from Garmin into Hybrd's readiness log.
 
 Talks MCP over stdio to a Garmin MCP server (Taxuspt/garmin_mcp, e.g. run in a container) and PUTs
 sleep score, sleep hours, overnight HRV with its baseline band, resting HR and Garmin's morning
-training readiness (when the watch provides it) to Ironbook's /api/readiness/{date}.
+training readiness (when the watch provides it) to Hybrd's /api/readiness/{date}.
 
 Usage: garmin_readiness.py [YYYY-MM-DD]
 Env:   GARMIN_MCP_CMD  command that starts the Garmin MCP server on stdio (default ~/.local/bin/garmin-mcp-podman)
-       IRONBOOK_URL    Ironbook base URL (default http://127.0.0.1:8711)
-       IRONBOOK_TOKEN  Ironbook password, sent as a Bearer token (only when the server has one)
+       IRONBOOK_URL    Hybrd base URL (default http://127.0.0.1:8711)
+       IRONBOOK_TOKEN  Hybrd password, sent as a Bearer token (only when the server has one)
 """
 from __future__ import annotations
 

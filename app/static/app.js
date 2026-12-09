@@ -1,5 +1,5 @@
 'use strict';
-/* Ironbook front end: hash-routed single page app, no build step. */
+/* Hybrd front end: hash-routed single page app, no build step. */
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -598,7 +598,7 @@ function greeting() {
 }
 
 async function viewHome() {
-  topbar.innerHTML = `<div class="brand"><div class="logo"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 7v10M17 7v10M4.5 9.5v5M19.5 9.5v5"/></svg></div><h1>Ironbook</h1></div>`;
+  topbar.innerHTML = `<div class="brand"><div class="logo"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 7v10M17 7v10M4.5 9.5v5M19.5 9.5v5"/></svg></div><h1>Hybrd</h1></div>`;
   view.innerHTML = `<section class="hero" data-hero><div class="greet">${greeting()}</div><div class="big">Ready to <em>lift</em>?</div><div data-week></div>
       <button class="btn primary block xl" data-start>${draft ? 'Resume workout' : 'Start workout'}</button></section>
     <div data-install></div><div data-routines></div><h2>History</h2><div data-feed></div><div data-more></div>`;
@@ -1600,7 +1600,7 @@ function viewSettings() {
       <button class="item" data-mcp><div class="grow"><div class="lbl">Agent (MCP) address</div><div class="sub"><code>${esc(mcpUrl)}</code></div></div><span class="muted small">Copy</span></button>
     </div>
     <div data-install style="margin-top:14px"></div>
-    <div class="about">Ironbook · settings are saved on this device</div>`;
+    <div class="about">Hybrd · settings are saved on this device</div>`;
   renderInstall();
   renderAccount();
   view.onclick = async (e) => {
@@ -1641,14 +1641,14 @@ let installPrompt = null;
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; renderInstall(); });
-window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); toast('Ironbook installed'); });
+window.addEventListener('appinstalled', () => { installPrompt = null; renderInstall(); toast('Hybrd installed'); });
 
 function renderInstall() {
   const slot = $('[data-install]');
   if (!slot) return;
   if (isStandalone() || store.get('ironbook.installDismissed')) { slot.innerHTML = ''; return; }
   let body;
-  if (installPrompt) body = '<div class="grow"><b>Install Ironbook</b><div class="small muted">Full screen, home screen icon, works offline.</div></div><button class="btn primary sm" data-inst>Install</button>';
+  if (installPrompt) body = '<div class="grow"><b>Install Hybrd</b><div class="small muted">Full screen, home screen icon, works offline.</div></div><button class="btn primary sm" data-inst>Install</button>';
   else if (isIOS()) body = `<div class="grow"><b>Add to Home Screen</b><div class="small muted">Tap <span class="ios-share" aria-label="Share"></span> Share, then <b>Add to Home Screen</b>.${location.protocol === 'https:' ? '' : ' Use the https:// address for offline support.'}</div></div>`;
   else { slot.innerHTML = ''; return; }
   slot.innerHTML = `<div class="install card"><div class="row">${body}<button class="btn ghost sm" data-x aria-label="Dismiss">✕</button></div></div>`;
@@ -1770,7 +1770,7 @@ async function viewFriends(tab) {
       }).join('');
   } else {
     const f = await api('/social/friends');
-    view.innerHTML = friendsSeg('people') + `<p class="small muted so-sub">Everyone on Ironbook is your friend. Tap someone to see their profile.</p>
+    view.innerHTML = friendsSeg('people') + `<p class="small muted so-sub">Everyone on Hybrd is your friend. Tap someone to see their profile.</p>
       ${f.friends.length ? `<div class="list">${f.friends.map((u) => `<a class="item" href="#/friends/u/${u.id}">${userAvatar(u, 36)}<div class="grow"><div class="lbl">${esc(u.username)}</div><div class="sub">joined ${fmtDate(u.since, { day: 'numeric', month: 'short', year: 'numeric' })}</div></div><span class="muted">›</span></a>`).join('')}</div>` : emptyState('people', 'Nobody else is here yet. Share the link so friends can create an account.')}`;
   }
   view.onclick = (e) => socialClick(e, refresh);

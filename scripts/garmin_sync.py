@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One Garmin → Ironbook sync pass: last night's readiness (sleep, HRV, resting HR) and the last 14 days of cardio.
+"""One Garmin → Hybrd sync pass: last night's readiness (sleep, HRV, resting HR) and the last 14 days of cardio.
 
 Meant to run every couple of hours from launchd (com.ironbook.garmin-sync, StartInterval) rather than at fixed
 clock times: interval jobs also catch up after the Mac was asleep, and a watch that syncs late still gets picked
