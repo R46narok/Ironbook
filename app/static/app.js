@@ -1285,7 +1285,7 @@ async function viewPlan() {
     else if (t.dataset.startday) startPlanned(todayDay?.id === +t.dataset.startday ? todayDay : nextDay);
     else if (t.dataset.unskip) { await api(`/plan-days/${t.dataset.unskip}`, { method: 'PATCH', body: { skipped: false } }); router({ quiet: true }); }
     else if (t.dataset.activate) { await api(`/plans/${t.dataset.activate}`, { method: 'PATCH', body: { active: true } }); toast('Plan activated'); router({ quiet: true }); }
-    else if (t.dataset.planmenu) planMenu(plan);
+    else if ('planmenu' in t.dataset) planMenu(plan);
   };
 }
 
