@@ -1034,9 +1034,9 @@ async function viewStats(days = +(store.get('ironbook.statsDays') || 30)) {
       <div class="card"><b>${fmtKg(s.volume_kg)}</b><span class="small muted">Volume</span></div>
       <div class="card"><b>${s.working_sets}</b><span class="small muted">Working sets</span></div>
       <div class="card"><b>${fmtDur(s.avg_duration_min)}</b><span class="small muted">Avg duration</span></div></div>
-    <h2>Muscle heatmap</h2><div class="card heat" data-heat></div>
-    <h2>Hybrid load</h2><div class="card" data-hybrid></div>
-    <h2>Weekly volume</h2><div class="card chart">${bars}</div>
+    <div class="dk-cols"><div class="dk-col"><h2>Muscle heatmap</h2><div class="card heat" data-heat></div></div>
+    <div class="dk-col"><h2>Hybrid load</h2><div class="card" data-hybrid></div>
+    <h2>Weekly volume</h2><div class="card chart">${bars}</div></div></div>
     <p class="small muted" style="margin-top:20px">${s.all_time_workouts} workouts logged all-time.</p>`;
   await renderHeatmap($('[data-heat]'));
   renderHybrid($('[data-hybrid]'), hl);
@@ -1268,14 +1268,14 @@ async function viewPlan() {
   view.innerHTML = `<section class="plan-head"><div class="kicker">${s.finished ? 'Finished' : s.current_week ? `Week ${s.current_week} of ${plan.weeks}` : `Starts ${fmtDay(plan.start_date)}`}</div>
       <h3>${esc(plan.name)}</h3>${goalChips(plan.goal)}
       <div class="ring-row">${ring(s.adherence_pct)}<div class="ring-stats"><div><b>${s.done}/${s.sessions}</b>sessions done</div><div><b>${s.missed}</b>missed</div><div><b>${s.upcoming + s.today}</b>to go</div><div><b>${s.skipped}</b>skipped</div></div></div></section>
-    ${readinessCard(readiness)}
+    <div class="dk-cols"><div class="dk-col">${readinessCard(readiness)}
     <h2>${todayDay ? 'Today' : 'Next up'}</h2>
     ${todayDay ? sessionCard(todayDay, { label: `${fmtDay(todayDay.date)} · Week ${todayDay.week}`, today: true })
       : nextDay ? `<div class="small muted" style="margin:-4px 2px 10px">Rest day today.</div>${sessionCard(nextDay, { label: `${fmtDay(nextDay.date)} · Week ${nextDay.week}` })}`
-        : emptyState('bolt', 'No more sessions in this plan.')}
-    <h2>Calendar</h2>${calendar(plan)}
+        : emptyState('bolt', 'No more sessions in this plan.')}</div>
+    <div class="dk-col"><h2>Calendar</h2>${calendar(plan)}
     <div class="row" style="margin-top:14px"><button class="btn grow" data-planmenu>Plan options</button></div>
-    ${otherList}`;
+    ${otherList}</div></div>`;
   requestAnimationFrame(() => setTimeout(() => $$('.ring .fg').forEach((c) => { c.style.strokeDashoffset = c.dataset.off; }), 60));
   view.onclick = async (e) => {
     const t = e.target.closest('[data-day],[data-startday],[data-unskip],[data-activate],[data-planmenu],[data-checkin]');
@@ -1758,16 +1758,16 @@ async function viewFriends(tab) {
   if (tab === 'feed') {
     const items = await api('/social/feed');
     view.innerHTML = friendsSeg('feed')
-      + (items.length ? items.map(feedCard).join('') : emptyState('people', 'Nothing in the last 3 weeks yet.'));
+      + (items.length ? `<div class="so-feed">${items.map(feedCard).join('')}</div>` : emptyState('people', 'Nothing in the last 3 weeks yet.'));
   } else if (tab === 'board') {
     const lb = await api('/social/leaderboard');
     const medal = (i) => ['🥇', '🥈', '🥉'][i] || `<span class="so-rank">${i + 1}</span>`;
     const unit = { sessions: '', volume_kg: ' kg', cardio_km: ' km', streak: ' wk' };
     view.innerHTML = friendsSeg('board') + `<p class="small muted so-sub">Week of ${fmtDay(lb.week_start, { day: 'numeric', month: 'short' })} · resets Monday</p>`
-      + Object.entries(lb.boards).map(([k, b]) => {
+      + '<div class="dk-grid2">' + Object.entries(lb.boards).map(([k, b]) => {
         const max = Math.max(1, ...b.rows.map((r) => r.value));
         return `<div class="card so-board"><h3>${esc(b.label)}</h3>${b.rows.map((r, i) => `<a class="so-lrow${r.me ? ' me' : ''}" href="#/friends/u/${r.id}"><span class="so-medal">${r.value ? medal(i) : '·'}</span>${userAvatar(r, 30)}<div class="grow"><div class="so-lname">${esc(r.username)}${r.me ? ' <span class="muted small">you</span>' : ''}</div><div class="so-lbar"><i style="width:${(100 * r.value) / max}%"></i></div></div><b>${k === 'volume_kg' ? fmtKg(r.value) : `${fmtNum(r.value)}${unit[k]}`}</b></a>`).join('')}</div>`;
-      }).join('');
+      }).join('') + '</div>';
   } else {
     const f = await api('/social/friends');
     view.innerHTML = friendsSeg('people') + `<p class="small muted so-sub">Everyone on Hybrd is your friend. Tap someone to see their profile.</p>
@@ -1801,16 +1801,16 @@ async function viewFriendProfile(id) {
   view.innerHTML = `
     <div class="card so-hero">${userAvatar(p.user, 64)}<div class="grow"><h3>${esc(p.user.username)}</h3><div class="small muted">${p.all_time_workouts} workout${p.all_time_workouts === 1 ? '' : 's'} logged</div></div>
       <div class="so-streak"><b>🔥 ${st.weeks}</b><span>week streak</span></div></div>
-    <h2>This week</h2>
+    <div class="dk-cols"><div class="dk-col"><h2>This week</h2>
     <div class="stat-grid"><div class="card"><b>${w.workouts}</b><span class="small muted">workouts</span></div><div class="card"><b>${fmtKg(w.volume_kg)}</b><span class="small muted">volume</span></div>
       <div class="card"><b>${w.cardio_km} km</b><span class="small muted">cardio · ${w.cardio_min} min</span></div><div class="card"><b>${st.days_last_30}</b><span class="small muted">active days (30d)</span></div></div>
     <h2>Last 12 weeks</h2><div class="card so-grid">${grid}</div>
     ${plan ? `<h2>Current plan</h2><div class="card so-plan"><h3>${esc(plan.name)}</h3>${plan.goal ? `<div class="small muted" style="margin-top:4px">🎯 ${esc(plan.goal)}</div>` : ''}
       <div class="so-stats"><div><b>${plan.current_week ? `${plan.current_week}/${plan.weeks}` : `${plan.weeks}`}</b><span>week</span></div><div><b>${plan.done}/${plan.sessions}</b><span>sessions</span></div><div><b>${plan.adherence_pct ?? '–'}${plan.adherence_pct != null ? '%' : ''}</b><span>on track</span></div></div>
       ${plan.today ? `<div class="small" style="margin-top:8px">Today: <b>${esc(plan.today)}</b></div>` : plan.next ? `<div class="small" style="margin-top:8px">Next: <b>${esc(plan.next)}</b> · ${fmtDay(plan.next_date)}</div>` : ''}</div>` : ''}
-    ${p.top_lifts.length ? `<h2>Best lifts</h2><div class="card"><ul class="so-best">${p.top_lifts.map((l) => `<li><span class="grow">${esc(l.exercise)}<span class="small muted"> · ${fmtNum(l.weight_kg)} × ${l.reps}</span></span><b>${fmtNum(l.e1rm_kg)} kg</b></li>`).join('')}</ul><div class="small muted" style="margin-top:6px">Estimated 1-rep max</div></div>` : ''}
+    </div><div class="dk-col">${p.top_lifts.length ? `<h2>Best lifts</h2><div class="card"><ul class="so-best">${p.top_lifts.map((l) => `<li><span class="grow">${esc(l.exercise)}<span class="small muted"> · ${fmtNum(l.weight_kg)} × ${l.reps}</span></span><b>${fmtNum(l.e1rm_kg)} kg</b></li>`).join('')}</ul><div class="small muted" style="margin-top:6px">Estimated 1-rep max</div></div>` : ''}
     ${p.head_to_head?.length ? `<h2>You vs ${esc(p.user.username)}</h2><div class="card">${p.head_to_head.map((h) => { const m = Math.max(h.me, h.them); return `<div class="so-h2h"><div class="row"><span class="grow small">${esc(h.exercise)}</span><span class="small ${h.me >= h.them ? 'so-win' : 'muted'}">${fmtNum(h.me)}</span><span class="small muted"> vs </span><span class="small ${h.them > h.me ? 'so-win' : 'muted'}">${fmtNum(h.them)}</span></div><div class="so-hbar"><span><i class="me" style="width:${(100 * h.me) / m}%"></i></span><span><i class="them" style="width:${(100 * h.them) / m}%"></i></span></div></div>`; }).join('')}<div class="small muted" style="margin-top:6px">Estimated 1RM, kg · you on the left</div></div>` : ''}
-    <h2>Recent</h2>${items.length ? items.map(feedCard).join('') : emptyState('people', 'No activity in the last 60 days.')}`;
+    </div></div><h2>Recent</h2>${items.length ? `<div class="so-feed">${items.map(feedCard).join('')}</div>` : emptyState('people', 'No activity in the last 60 days.')}`;
   view.onclick = (e) => socialClick(e, refresh);
   bindCommentForms(refresh);
 }
